@@ -44,7 +44,7 @@ export default function HomePage() {
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4">
           <Link href="/" className="flex items-center gap-2 text-lg font-bold text-foreground">
             <MessageSquare className="size-5 text-primary" />
-            wacrm
+            appetito-crm
           </Link>
           <nav className="hidden items-center gap-6 md:flex">
             <Link href="#features" className="text-sm text-muted-foreground hover:text-foreground transition-colors">
@@ -208,7 +208,7 @@ export default function HomePage() {
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 md:flex-row">
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <MessageSquare className="size-4 text-primary" />
-            <span className="font-medium text-foreground">wacrm</span>
+            <span className="font-medium text-foreground">appetito-crm</span>
             <span className="hidden md:inline">&mdash; {t('footer.tagline')}</span>
           </div>
           <div className="flex items-center gap-6 text-sm text-muted-foreground">

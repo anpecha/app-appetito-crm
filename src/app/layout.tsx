@@ -15,8 +15,8 @@ const inter = Inter({
 
 export const metadata: Metadata = {
   title: {
-    default: "wacrm — CRM Inteligente para WhatsApp",
-    template: "%s — wacrm",
+    default: "Appetito CRM — CRM Inteligente para WhatsApp",
+    template: "%s — Appetito CRM",
   },
   description:
     "CRM com WhatsApp integrado, automações visuais, chatbot IA e pipeline de vendas para sua empresa vender mais e trabalhar menos.",
