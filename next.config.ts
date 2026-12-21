@@ -1,5 +1,10 @@
 import createNextIntlPlugin from "next-intl/plugin";
 import type { NextConfig } from "next";
+import { initOpenNextCloudflareForDev } from "@opennextjs/cloudflare";
+
+// Makes Cloudflare bindings available during `next dev` when deploying
+// to Workers via OpenNext. No-op outside development.
+initOpenNextCloudflareForDev();
 
 const withNextIntl = createNextIntlPlugin();
 

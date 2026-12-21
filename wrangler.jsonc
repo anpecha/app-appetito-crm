@@ -1,0 +1,25 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "main": ".open-next/worker.js",
+  "name": "appetito-crm",
+  "compatibility_date": "2026-12-21",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [
+    {
+      // Self-reference service binding; the service name must match the worker name.
+      // See https://opennext.js.org/cloudflare/caching
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "appetito-crm"
+    }
+  ],
+  "observability": {
+    "enabled": true
+  }
+  // Environment variables and secrets are configured in the Cloudflare
+  // dashboard (Workers > appetito-crm > Settings), never in this file.
+  // See docs/DEPLOY-CLOUDFLARE.md for the full list.
+}
