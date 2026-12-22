@@ -1,8 +1,8 @@
 {
   "app": {
-    "name": "Appetito CRM",
-    "description": "Template CRM autogerenciável para WhatsApp.",
-    "titleTemplate": "%s — Appetito CRM"
+    "name": "Zapiloto",
+    "description": "Zapiloto — seu copiloto de vendas no WhatsApp.",
+    "titleTemplate": "%s — Zapiloto"
   },
   "common": {
     "loading": "Carregando...",
@@ -48,14 +48,14 @@
     "addPipeline": "Adicionar Pipeline",
     "addDeal": "Adicionar Negócio",
     "createPipeline": "Criar Pipeline",
-    "crmTitle": "Template CRM para WhatsApp"
+    "crmTitle": "Zapiloto"
   },
   "auth": {
     "welcomeBack": "Bem-vindo de volta",
     "signIn": "Entrar",
-    "signInToAccount": "Acesse sua conta",
+    "signInToAccount": "Acesse sua conta no Zapiloto",
     "createAccount": "Criar conta",
-    "createAccountDescription": "Crie sua conta no CRM",
+    "createAccountDescription": "Crie sua conta no Zapiloto",
     "forgotPassword": "Esqueceu a senha?",
     "resetPassword": "Redefinir senha",
     "sendResetLink": "Enviar link de redefinição",
@@ -398,7 +398,7 @@
     "tagDeleted": "Tag excluída",
     "failedToDeleteTag": "Falha ao excluir tag",
     "appearanceTitle": "Aparência",
-    "appearanceDescription": "Personalize a aparência do CRM.",
+    "appearanceDescription": "Personalize a aparência do Zapiloto.",
     "theme": "Tema",
     "themeDefault": "Padrão",
     "sidebarHeader": "Cabeçalho da Barra Lateral",
@@ -423,11 +423,11 @@
       "signup": "Comece grátis"
     },
     "hero": {
-      "badge": "CRM inteligente com WhatsApp integrado",
+      "badge": "Zapiloto — teu copiloto no WhatsApp",
       "titleStart": "Sua empresa funcionando",
       "titleHighlight": "sozinha",
       "titleEnd": "enquanto você dorme",
-      "subtitle": "CRM com WhatsApp, automações visuais, chatbot IA e pipeline de vendas. Tudo que você precisa para vender mais e trabalhar menos.",
+      "subtitle": "O Zapiloto é o CRM com WhatsApp, automações visuais, chatbot IA e pipeline de vendas. Tudo que você precisa para vender mais e trabalhar menos.",
       "ctaStart": "Comece grátis",
       "ctaFeatures": "Ver funcionalidades"
     },
@@ -475,7 +475,7 @@
       "cancel": "Cancelamento livre"
     },
     "footer": {
-      "tagline": "CRM inteligente para WhatsApp",
+      "tagline": "seu copiloto de vendas no WhatsApp",
       "login": "Entrar",
       "signup": "Cadastrar"
     }

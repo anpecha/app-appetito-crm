@@ -14,7 +14,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { MessageSquare, CheckCircle } from "lucide-react";
+import { CheckCircle } from "lucide-react";
 
 export default function SignupPage() {
   const t = useTranslations();
@@ -99,7 +99,7 @@ export default function SignupPage() {
       <Card className="w-full max-w-md border-slate-800 bg-slate-900">
         <CardHeader className="items-center text-center">
           <div className="mb-2 flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10">
-            <MessageSquare className="h-6 w-6 text-primary" />
+            <span className="text-2xl font-black text-primary" aria-hidden="true">Z</span>
           </div>
           <CardTitle className="text-xl text-white">{t("auth.createAccount")}</CardTitle>
           <CardDescription className="text-slate-400">
