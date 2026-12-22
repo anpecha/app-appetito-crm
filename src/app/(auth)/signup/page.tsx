@@ -48,6 +48,9 @@ export default function SignupPage() {
       email,
       password,
       options: {
+        // Link de confirmação cai em /auth/callback, que troca o code
+        // por sessão e leva ao dashboard (mesma rota do reset de senha).
+        emailRedirectTo: `${window.location.origin}/auth/callback?next=/dashboard`,
         data: {
           full_name: fullName,
         },

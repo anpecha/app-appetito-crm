@@ -3,7 +3,7 @@
 import { useRouter } from '@/i18n/navigation';
 import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { Settings, MessageSquare, Tag, User, Palette } from 'lucide-react';
+import { Settings, MessageSquare, Tag, User, Palette, Plug } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { WhatsAppConfig } from '@/components/settings/whatsapp-config';
 import { TemplateManager } from '@/components/settings/template-manager';
@@ -12,6 +12,7 @@ import { ProfileForm } from '@/components/settings/profile-form';
 import { PasswordForm } from '@/components/settings/password-form';
 import { SessionsCard } from '@/components/settings/sessions-card';
 import { AppearancePanel } from '@/components/settings/appearance-panel';
+import { IntegrationsPanel } from '@/components/settings/integrations-panel';
 
 const TAB_VALUES = [
   'profile',
@@ -19,6 +20,7 @@ const TAB_VALUES = [
   'templates',
   'tags',
   'appearance',
+  'integrations',
 ] as const;
 type TabValue = (typeof TAB_VALUES)[number];
 
@@ -88,6 +90,13 @@ export default function SettingsPage() {
             <Palette className="size-4" />
             {t('appearance')}
           </TabsTrigger>
+          <TabsTrigger
+            value="integrations"
+            className="data-active:bg-slate-800 data-active:text-primary text-slate-400"
+          >
+            <Plug className="size-4" />
+            {t('integrations')}
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="profile" className="space-y-6">
@@ -110,6 +119,10 @@ export default function SettingsPage() {
 
         <TabsContent value="appearance">
           <AppearancePanel />
+        </TabsContent>
+
+        <TabsContent value="integrations">
+          <IntegrationsPanel />
         </TabsContent>
       </Tabs>
     </div>
