@@ -8,7 +8,8 @@ import { ImageResponse } from "next/og";
 // This route takes precedence over src/app/favicon.ico, which is the
 // Next.js default and can stay on disk harmlessly (or be removed).
 
-export const runtime = "edge";
+// Node.js runtime (default): the OpenNext Cloudflare adapter does not
+// bundle edge-runtime routes into the main server function.
 export const size = { width: 32, height: 32 };
 export const contentType = "image/png";
 
