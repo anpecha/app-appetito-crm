@@ -86,6 +86,20 @@ checkout), busca a subscription no Stripe para price/status/período,
 retorna 500 em erro de processamento (o Stripe retenta) e ignora
 reentregas pelo `event.id` registrado em `stripe_webhook_events`.
 
+## 4.1. Pix (Pix Automático)
+
+O checkout oferece cartão e Pix. Pix recorrente usa mandato
+(Pix Automático): o cliente autoriza os débitos mensais no app do
+banco na primeira cobrança. O código já envia
+`payment_method_types: ['card', 'pix']` e o mandato com teto igual
+ao preço do plano (`amount_type: 'maximum'`).
+
+Passo manual obrigatório, sem o qual a criação da sessão de checkout
+é recusada pelo Stripe: ativar o Pix em **Configurações → Pagamentos
+→ Métodos de pagamento** da conta Stripe — primeiro no modo de teste,
+depois em produção. Upgrade para plano mais caro excede o mandato
+autorizado e exige novo checkout/autorização do cliente.
+
 ## 5. Portal do cliente (gerenciar assinatura)
 
 O botão "Gerenciar Assinatura" da página de faturamento usa o

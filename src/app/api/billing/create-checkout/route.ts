@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { stripe } from '@/lib/stripe'
+import { buildCheckoutSessionParams } from '@/lib/billing/checkout'
 import { supabaseAdmin } from '@/lib/automations/admin-client'
 import { createClient } from '@/lib/supabase/server'
 
@@ -49,7 +50,7 @@ export async function POST(req: Request) {
   // corresponder a um plano ativo cadastrado.
   const planQuery = db
     .from('plans')
-    .select('id, slug, price_cents, stripe_price_id')
+    .select('id, slug, name, price_cents, stripe_price_id')
     .eq('active', true)
   const { data: plan, error: planError } = planSlug
     ? await planQuery.eq('slug', planSlug).maybeSingle()
@@ -134,17 +135,14 @@ export async function POST(req: Request) {
     }
 
     const origin = new URL(req.url).origin
-    const metadata = { user_id: user.id, plan_slug: plan.slug }
-    const session = await stripe.checkout.sessions.create({
-      customer: customerId,
-      client_reference_id: user.id,
-      mode: 'subscription',
-      line_items: [{ price: plan.stripe_price_id, quantity: 1 }],
-      success_url: `${origin}/billing?success=true`,
-      cancel_url: `${origin}/pricing`,
-      metadata,
-      subscription_data: { metadata },
-    })
+    const session = await stripe.checkout.sessions.create(
+      buildCheckoutSessionParams({
+        plan: { ...plan, stripe_price_id: plan.stripe_price_id },
+        customerId,
+        userId: user.id,
+        origin,
+      })
+    )
 
     if (!session.url) {
       return NextResponse.json(
