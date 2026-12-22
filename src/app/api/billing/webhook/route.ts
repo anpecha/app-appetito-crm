@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import type Stripe from 'stripe'
-import { stripe, STRIPE_WEBHOOK_SECRET } from '@/lib/stripe'
+import { constructStripeEvent, stripe, STRIPE_WEBHOOK_SECRET } from '@/lib/stripe'
 import { supabaseAdmin } from '@/lib/automations/admin-client'
 import { mapStripeStatus } from '@/lib/billing/status'
 import {
@@ -269,7 +269,9 @@ export async function POST(req: Request) {
 
   let event: Stripe.Event
   try {
-    event = stripe.webhooks.constructEvent(buf, sig, STRIPE_WEBHOOK_SECRET)
+    // constructEventAsync + SubtleCrypto: o constructEvent síncrono usa
+    // o crypto do Node e falha no Cloudflare Workers.
+    event = await constructStripeEvent(buf, sig, STRIPE_WEBHOOK_SECRET, stripe)
   } catch {
     return NextResponse.json({ error: 'Invalid signature' }, { status: 400 })
   }
