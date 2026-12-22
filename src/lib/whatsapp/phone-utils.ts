@@ -33,6 +33,95 @@ export function phonesMatch(phone1: string, phone2: string): boolean {
 }
 
 /**
+ * Candidate stored forms of a phone number, for an indexed
+ * `.in('phone', variants)` contact lookup (BUG-009) instead of
+ * loading every contact of the tenant and matching in memory.
+ *
+ * WhatsApp delivers the sender as bare international digits
+ * (e.g. "5598984349284"), but the same contact may have been stored
+ * manually/imported as:
+ *   - without the Brazil country code ("98984349284"),
+ *   - without the mobile 9th digit ("559884349284" / "9884349284"),
+ *   - with a leading "+",
+ *   - in a common formatted shape ("+55 98 98434-9284",
+ *     "(98) 98434-9284", ...).
+ *
+ * The 9th-digit toggle only applies to Brazilian shapes
+ * (55 + DDD + 8/9-digit subscriber, or DDD + subscriber) and only
+ * when the subscriber looks like a mobile (9-digit starting with 9,
+ * or 8-digit starting 6-9), so a landline never aliases onto an
+ * unrelated mobile. Non-BR numbers yield just the digits and the
+ * "+"-prefixed form. The exact delivered form comes first.
+ */
+export function contactPhoneLookupVariants(phone: string): string[] {
+  const digits = normalizePhone(phone)
+  if (!digits) return []
+
+  const seen = new Set<string>()
+  const push = (v: string) => {
+    if (v && !seen.has(v)) seen.add(v)
+  }
+
+  // Reduce to Brazilian national forms (DDD + subscriber) when the
+  // shape allows it; `national` stays null for non-BR numbers.
+  let national: string | null = null
+  if (digits.startsWith('55') && (digits.length === 12 || digits.length === 13)) {
+    national = digits.slice(2)
+  } else if (digits.length === 10 || digits.length === 11) {
+    // Bare DDD + subscriber, but only when the shape is plausibly
+    // Brazilian (DDD 11-99; 9-digit subscriber starting with 9, or
+    // 8-digit starting 2-9) so other countries' numbers of the same
+    // length don't sprout nonsense "55..." candidates.
+    const ddd = Number(digits.slice(0, 2))
+    const subscriber = digits.slice(2)
+    const plausible =
+      ddd >= 11 &&
+      (subscriber.length === 9
+        ? subscriber.startsWith('9')
+        : /^[2-9]/.test(subscriber))
+    if (plausible) national = digits
+  }
+
+  const nationalForms: string[] = []
+  if (national) {
+    nationalForms.push(national)
+    const ddd = national.slice(0, 2)
+    const subscriber = national.slice(2)
+    if (subscriber.length === 9 && subscriber.startsWith('9')) {
+      nationalForms.push(ddd + subscriber.slice(1))
+    } else if (subscriber.length === 8 && /^[6-9]/.test(subscriber)) {
+      nationalForms.push(ddd + '9' + subscriber)
+    }
+  }
+
+  // Exact form first, then every national form with/without the
+  // country code and with/without "+".
+  push(digits)
+  push('+' + digits)
+  for (const form of nationalForms) {
+    push(form)
+    push('55' + form)
+    push('+55' + form)
+  }
+
+  // Common formatted shapes for manually-entered BR contacts.
+  for (const form of nationalForms) {
+    const ddd = form.slice(0, 2)
+    const subscriber = form.slice(2)
+    const splitAt = subscriber.length - 4
+    const pretty = `${subscriber.slice(0, splitAt)}-${subscriber.slice(splitAt)}`
+    push(`+55 ${ddd} ${pretty}`)
+    push(`55 ${ddd} ${pretty}`)
+    push(`+55 (${ddd}) ${pretty}`)
+    push(`(${ddd}) ${pretty}`)
+    push(`${ddd} ${pretty}`)
+    push(`${ddd}${pretty}`)
+  }
+
+  return [...seen]
+}
+
+/**
  * Validate phone number is E.164-like format (7-15 digits starting with non-zero).
  * Accepts with or without + prefix.
  */

@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { useTranslations } from 'next-intl';
 import { createClient } from '@/lib/supabase/client';
 import { toast } from 'sonner';
 import type { Contact, Tag, ContactTag, ContactNote, CustomField, ContactCustomValue, Deal } from '@/types';
@@ -47,9 +48,15 @@ export function ContactDetailView({
   onUpdated,
 }: ContactDetailViewProps) {
   const supabase = createClient();
+  const t = useTranslations();
 
   const [contact, setContact] = useState<Contact | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [reloadToken, setReloadToken] = useState(0);
+  // Id vigente para descartar resposta atrasada de um contato anterior
+  // (nunca exibir/editar o contato errado — BUG-025).
+  const contactIdRef = useRef<string | null>(null);
   const [copiedPhone, setCopiedPhone] = useState(false);
 
   // Details tab
@@ -83,20 +90,27 @@ export function ContactDetailView({
   const fetchContact = useCallback(async () => {
     if (!contactId) return;
     setLoading(true);
+    setLoadError(false);
 
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('contacts')
       .select('*')
       .eq('id', contactId)
       .single();
 
-    if (data) {
-      setContact(data);
-      setEditName(data.name ?? '');
-      setEditPhone(data.phone);
-      setEditEmail(data.email ?? '');
-      setEditCompany(data.company ?? '');
+    // Resposta de um id que já não é o vigente: descarta.
+    if (contactIdRef.current !== contactId) return;
+
+    if (error || !data) {
+      setLoadError(true);
+      setLoading(false);
+      return;
     }
+    setContact(data);
+    setEditName(data.name ?? '');
+    setEditPhone(data.phone);
+    setEditEmail(data.email ?? '');
+    setEditCompany(data.company ?? '');
     setLoading(false);
   }, [contactId, supabase]);
 
@@ -108,6 +122,7 @@ export function ContactDetailView({
       supabase.from('contact_tags').select('tag_id').eq('contact_id', contactId),
     ]);
 
+    if (contactIdRef.current !== contactId) return;
     if (tagsRes.data) setAllTags(tagsRes.data);
     if (contactTagsRes.data) {
       setContactTagIds(contactTagsRes.data.map((ct) => ct.tag_id));
@@ -124,6 +139,7 @@ export function ContactDetailView({
       .eq('contact_id', contactId)
       .order('created_at', { ascending: false });
 
+    if (contactIdRef.current !== contactId) return;
     if (data) setNotes(data);
     setLoadingNotes(false);
   }, [contactId, supabase]);
@@ -140,6 +156,7 @@ export function ContactDetailView({
         .eq('contact_id', contactId),
     ]);
 
+    if (contactIdRef.current !== contactId) return;
     if (fieldsRes.data) setCustomFields(fieldsRes.data);
     if (valuesRes.data) {
       const map: Record<string, string> = {};
@@ -159,19 +176,33 @@ export function ContactDetailView({
       .select('*, stage:pipeline_stages(*)')
       .eq('contact_id', contactId)
       .order('created_at', { ascending: false });
+    if (contactIdRef.current !== contactId) return;
     setDeals((data ?? []) as Deal[]);
     setLoadingDeals(false);
   }, [contactId, supabase]);
 
   useEffect(() => {
+    contactIdRef.current = contactId;
     if (open && contactId) {
+      // Limpa tudo do contato anterior antes de buscar o novo: a tela
+      // mostra loading/erro, nunca os dados (editáveis!) de outro id.
+      setContact(null);
+      setEditName('');
+      setEditPhone('');
+      setEditEmail('');
+      setEditCompany('');
+      setContactTagIds([]);
+      setNotes([]);
+      setNewNote('');
+      setCustomValues({});
+      setDeals([]);
       fetchContact();
       fetchTags();
       fetchNotes();
       fetchCustomFields();
       fetchDeals();
     }
-  }, [open, contactId, fetchContact, fetchTags, fetchNotes, fetchCustomFields, fetchDeals]);
+  }, [open, contactId, reloadToken, fetchContact, fetchTags, fetchNotes, fetchCustomFields, fetchDeals]);
 
   async function copyPhone() {
     if (!contact) return;
@@ -181,7 +212,7 @@ export function ContactDetailView({
   }
 
   async function saveDetails() {
-    if (!contactId || !editPhone.trim()) {
+    if (!contactId || contact?.id !== contactId || !editPhone.trim()) {
       toast.error('Phone number is required');
       return;
     }
@@ -329,7 +360,18 @@ export function ContactDetailView({
         side="right"
         className="bg-slate-900 border-slate-700 text-slate-200 sm:max-w-lg w-full p-0"
       >
-        {loading || !contact ? (
+        {loadError ? (
+          <div className="flex flex-col items-center justify-center h-full gap-3 px-4">
+            <p className="text-sm text-red-400 text-center">{t('common.loadError')}</p>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setReloadToken((n) => n + 1)}
+            >
+              {t('common.retry')}
+            </Button>
+          </div>
+        ) : loading || !contact || contact.id !== contactId ? (
           <div className="flex items-center justify-center h-full">
             <Loader2 className="size-6 animate-spin text-primary" />
           </div>

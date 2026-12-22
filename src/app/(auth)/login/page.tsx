@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Link, useRouter } from "@/i18n/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { safeNextPath } from "@/lib/auth/safe-next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -50,7 +51,9 @@ export default function LoginPage() {
       return;
     }
 
-    router.push("/dashboard");
+    // ?next=/pricing (ex.: assinar deslogado) volta para lá após o login.
+    const next = new URLSearchParams(window.location.search).get("next");
+    router.push(safeNextPath(next, "/dashboard"));
   };
 
   return (

@@ -13,6 +13,12 @@ export interface Plan {
   active: boolean
 }
 
+/** Plano como exposto por GET /api/billing/plans (sem stripe_price_id/limits). */
+export type PublicPlan = Omit<Plan, 'stripe_price_id' | 'limits'> & {
+  /** true quando plans.stripe_price_id está populado (pagamento configurado). */
+  has_price: boolean
+}
+
 export type SubscriptionStatus = 'trial' | 'active' | 'past_due' | 'canceled' | 'expired' | 'incomplete'
 
 export interface Subscription {

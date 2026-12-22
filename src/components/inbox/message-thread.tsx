@@ -38,6 +38,7 @@ import { MessageComposer } from "./message-composer";
 import { TemplatePicker } from "./template-picker";
 import { buildReplyPreview } from "./reply-quote";
 import { toast } from "sonner";
+import { useTranslations } from "next-intl";
 
 interface ReplyDraft {
   id: string;
@@ -131,6 +132,11 @@ const STATUS_OPTIONS: { label: string; value: ConversationStatus; color: string 
 const DOODLE_BG_CLASSES =
   "bg-slate-950 bg-[url('/inbox-doodle.svg')] bg-repeat";
 
+// BUG-019: a thread carrega as últimas N mensagens (desc + reverse) e
+// pagina para cima. Antes buscava ascendente sem limite e o teto do
+// PostgREST entregava só as mais antigas — as recentes sumiam.
+const MESSAGE_PAGE_SIZE = 100;
+
 export function MessageThread({
   conversation,
   contact,
@@ -145,7 +151,13 @@ export function MessageThread({
   onRefresh,
 }: MessageThreadProps) {
   const { user } = useAuth();
+  const t = useTranslations();
   const [loading, setLoading] = useState(false);
+  const [hasOlder, setHasOlder] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  // Ao prepend de mensagens antigas, guarda a posição para restaurar
+  // o scroll em vez de pular para o fim.
+  const scrollRestoreRef = useRef<{ height: number; top: number } | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [templateModalOpen, setTemplateModalOpen] = useState(false);
   const [profiles, setProfiles] = useState<Profile[]>([]);
@@ -256,14 +268,18 @@ export function MessageThread({
         .from("messages")
         .select("*")
         .eq("conversation_id", conversationId)
-        .order("created_at", { ascending: true });
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(0, MESSAGE_PAGE_SIZE - 1);
 
       if (cancelled) return;
 
       if (error) {
         console.error("Failed to fetch messages:", error);
       } else {
-        onMessagesLoadedRef.current(data ?? []);
+        const page = (data ?? []) as Message[];
+        setHasOlder(page.length === MESSAGE_PAGE_SIZE);
+        onMessagesLoadedRef.current([...page].reverse());
       }
 
       if (!cancelled) setLoading(false);
@@ -408,12 +424,53 @@ export function MessageThread({
       });
   }, [conversationId, hasUnread]);
 
-  // Auto-scroll to bottom on new messages
-  useEffect(() => {
-    if (scrollRef.current) {
-      const el = scrollRef.current;
-      el.scrollTop = el.scrollHeight;
+  // Página anterior (mensagens mais antigas). Offset = mensagens reais
+  // já carregadas (sem as otimistas temp-*); dedupe por id cobre o
+  // deslocamento causado por mensagens novas chegando via realtime.
+  const loadOlder = useCallback(async () => {
+    if (!conversationId || loadingOlder) return;
+    setLoadingOlder(true);
+    const offset = messages.filter((m) => !m.id.startsWith("temp-")).length;
+    const supabase = createClient();
+    const { data, error } = await supabase
+      .from("messages")
+      .select("*")
+      .eq("conversation_id", conversationId)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(offset, offset + MESSAGE_PAGE_SIZE - 1);
+    setLoadingOlder(false);
+    if (error) {
+      console.error("Failed to fetch older messages:", error);
+      toast.error(t("common.loadError"));
+      return;
     }
+    const page = ((data ?? []) as Message[]).reverse();
+    setHasOlder(page.length === MESSAGE_PAGE_SIZE);
+    const known = new Set(messages.map((m) => m.id));
+    const older = page.filter((m) => !known.has(m.id));
+    if (older.length === 0) return;
+    if (scrollRef.current) {
+      scrollRestoreRef.current = {
+        height: scrollRef.current.scrollHeight,
+        top: scrollRef.current.scrollTop,
+      };
+    }
+    onMessagesLoadedRef.current([...older, ...messages]);
+  }, [conversationId, loadingOlder, messages, t]);
+
+  // Auto-scroll to bottom on new messages — exceto no prepend de
+  // mensagens antigas, onde a posição de leitura é restaurada.
+  useEffect(() => {
+    if (!scrollRef.current) return;
+    const el = scrollRef.current;
+    const restore = scrollRestoreRef.current;
+    if (restore) {
+      scrollRestoreRef.current = null;
+      el.scrollTop = restore.top + (el.scrollHeight - restore.height);
+      return;
+    }
+    el.scrollTop = el.scrollHeight;
   }, [messages]);
 
   const handleSend = useCallback(
@@ -519,6 +576,10 @@ export function MessageThread({
             conversation_id: conversation.id,
             message_type: "template",
             template_name: template.name,
+            // Meta keys templates by (name, language): without this
+            // the API fell back to en_US and a pt_BR template failed
+            // with #132001 (BUG-016).
+            template_language: template.language,
             template_params: params,
             content_text: renderedBody,
           }),
@@ -862,6 +923,18 @@ export function MessageThread({
           </div>
         ) : (
           <div className="space-y-4">
+            {hasOlder && (
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => void loadOlder()}
+                  disabled={loadingOlder}
+                  className="rounded-full border border-slate-700 bg-slate-800 px-3 py-1 text-xs text-slate-300 transition-colors hover:bg-slate-700 disabled:opacity-60"
+                >
+                  {loadingOlder ? t("common.loading") : t("inbox.loadOlderMessages")}
+                </button>
+              </div>
+            )}
             {messageGroups.map((group) => (
               <div key={group.date}>
                 {/* Date separator */}

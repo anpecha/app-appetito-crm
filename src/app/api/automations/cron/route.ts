@@ -2,12 +2,14 @@ import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/automations/admin-client'
 import { resumePendingExecution } from '@/lib/automations/engine'
 import type { AutomationContext } from '@/lib/automations/engine'
+import { checkCronSecret } from '@/lib/cron/auth'
 
 /**
- * Drain due `automation_pending_executions` rows. Meant to be hit
- * on a schedule (Vercel Cron / external pinger) — requires a shared
- * secret via the `x-cron-secret` header to match
- * `AUTOMATION_CRON_SECRET`.
+ * Drain due `automation_pending_executions` rows and expire trial
+ * subscriptions. Hit every 5 minutes by the Workers Cron Trigger
+ * (custom-worker.ts → self-reference binding, BUG-014); external
+ * pingers can call it too. Either way the `x-cron-secret` header
+ * must match `AUTOMATION_CRON_SECRET`.
  *
  * The claim step (status = 'running') serves as a simple lock so
  * overlapping invocations don't double-process rows. Best-effort
@@ -15,16 +17,24 @@ import type { AutomationContext } from '@/lib/automations/engine'
  * two-step UPDATE-by-id.
  */
 export async function GET(request: Request) {
-  const expected = process.env.AUTOMATION_CRON_SECRET
-  if (!expected) {
+  const auth = checkCronSecret(request)
+  if (auth === 'not-configured') {
     return NextResponse.json({ error: 'cron not configured' }, { status: 503 })
   }
-  const supplied = request.headers.get('x-cron-secret')
-  if (supplied !== expected) {
+  if (auth !== 'ok') {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
   const admin = supabaseAdmin()
+
+  // Expire trials whose trial_end has passed (RPC from migration
+  // 014). Best-effort: a failure here must not block resuming
+  // automation waits, and vice versa.
+  const { error: expireError } = await admin.rpc('expire_trial_subscriptions')
+  if (expireError) {
+    console.error('[automations-cron] expire trials failed:', expireError.message)
+  }
+  const trialsExpired = !expireError
   const { data: due, error } = await admin
     .from('automation_pending_executions')
     .select('*')
@@ -34,7 +44,9 @@ export async function GET(request: Request) {
     .limit(50)
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  if (!due || due.length === 0) return NextResponse.json({ processed: 0 })
+  if (!due || due.length === 0) {
+    return NextResponse.json({ processed: 0, trials_expired: trialsExpired })
+  }
 
   let processed = 0
   for (const row of due) {
@@ -61,5 +73,5 @@ export async function GET(request: Request) {
     processed++
   }
 
-  return NextResponse.json({ processed })
+  return NextResponse.json({ processed, trials_expired: trialsExpired })
 }

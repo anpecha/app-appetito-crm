@@ -136,6 +136,10 @@ export function TemplateManager() {
       toast.error('Template name is required');
       return;
     }
+    if (!/^[a-z0-9_]+$/.test(form.name.trim())) {
+      toast.error('Template name must use only lowercase letters, numbers and underscores');
+      return;
+    }
     if (!form.body_text.trim()) {
       toast.error('Body text is required');
       return;
@@ -148,30 +152,30 @@ export function TemplateManager() {
         return;
       }
 
-      const payload = {
-        user_id: user.id,
-        name: form.name.trim(),
-        category: form.category,
-        language: form.language.trim() || 'en_US',
-        body_text: form.body_text.trim(),
-        header_type: form.header_type || null,
-        footer_text: form.footer_text.trim() || null,
-        status: 'Draft' as const,
-      };
+      // BUG-021: submit to Meta for approval via the server route;
+      // a local-only Draft would never be sendable.
+      const res = await fetch('/api/whatsapp/templates/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: form.name.trim(),
+          category: form.category,
+          language: form.language.trim() || 'en_US',
+          body_text: form.body_text.trim(),
+          header_type: form.header_type || null,
+          footer_text: form.footer_text.trim() || null,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || `Failed (HTTP ${res.status})`);
 
-      const { error } = await supabase
-        .from('message_templates')
-        .insert(payload);
-
-      if (error) throw error;
-
-      toast.success('Template created successfully');
+      toast.success(`Template submitted to Meta (${data.status ?? 'Pending'})`);
       setDialogOpen(false);
       setForm(emptyForm);
       if (user) await fetchTemplates(user.id);
     } catch (err) {
       console.error('Save error:', err);
-      toast.error('Failed to create template');
+      toast.error(err instanceof Error ? err.message : 'Failed to create template');
     } finally {
       setSaving(false);
     }

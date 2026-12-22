@@ -32,6 +32,7 @@ import { ConversationsChart } from '@/components/dashboard/conversations-chart'
 import { PipelineDonut } from '@/components/dashboard/pipeline-donut'
 import { ResponseTimeChart } from '@/components/dashboard/response-time-chart'
 import { ActivityFeed } from '@/components/dashboard/activity-feed'
+import { Button } from '@/components/ui/button'
 
 type RangeDays = 7 | 30 | 90
 
@@ -60,6 +61,16 @@ export default function DashboardPage() {
   const [activity, setActivity] = useState<ActivityItem[] | null>(null)
   const [activityLoading, setActivityLoading] = useState(true)
 
+  // Erro por seção (BUG-025): sem isso, falha virava skeleton eterno
+  // ou zeros. Cada seção mostra erro + retry no lugar do conteúdo.
+  const [errors, setErrors] = useState({
+    metrics: false,
+    series: false,
+    pipeline: false,
+    responseTime: false,
+    activity: false,
+  })
+
   const loadAll = useCallback(() => {
     const db = createClient()
 
@@ -67,37 +78,85 @@ export default function DashboardPage() {
     // setState + finally so a slow query doesn't hold up faster
     // sections — each widget shows its own skeleton independently.
     void loadMetrics(db)
-      .then((m) => setMetrics(m))
-      .catch((err) => console.error('[dashboard] metrics failed:', err))
+      .then((m) => {
+        setMetrics(m)
+        setErrors((e) => ({ ...e, metrics: false }))
+      })
+      .catch((err) => {
+        console.error('[dashboard] metrics failed:', err)
+        setErrors((e) => ({ ...e, metrics: true }))
+      })
       .finally(() => setMetricsLoading(false))
 
     void loadConversationsSeries(db, 30)
-      .then((s) => setSeries((prev) => ({ ...prev, 30: s })))
-      .catch((err) => console.error('[dashboard] series failed:', err))
+      .then((s) => {
+        setSeries((prev) => ({ ...prev, 30: s }))
+        setErrors((e) => ({ ...e, series: false }))
+      })
+      .catch((err) => {
+        console.error('[dashboard] series failed:', err)
+        setErrors((e) => ({ ...e, series: true }))
+      })
       .finally(() => setSeriesLoading(false))
 
     void loadPipelineDonut(db)
-      .then((p) => setPipeline(p))
-      .catch((err) => console.error('[dashboard] pipeline failed:', err))
+      .then((p) => {
+        setPipeline(p)
+        setErrors((e) => ({ ...e, pipeline: false }))
+      })
+      .catch((err) => {
+        console.error('[dashboard] pipeline failed:', err)
+        setErrors((e) => ({ ...e, pipeline: true }))
+      })
       .finally(() => setPipelineLoading(false))
 
     void loadResponseTime(db)
-      .then((r) => setResponseTime(r))
-      .catch((err) => console.error('[dashboard] response time failed:', err))
+      .then((r) => {
+        setResponseTime(r)
+        setErrors((e) => ({ ...e, responseTime: false }))
+      })
+      .catch((err) => {
+        console.error('[dashboard] response time failed:', err)
+        setErrors((e) => ({ ...e, responseTime: true }))
+      })
       .finally(() => setResponseTimeLoading(false))
 
     // Fetch up to 50 so the biggest page-size option in the feed
     // (50 rows) is already in memory — switching sizes then becomes
     // a pure client-side slice with no extra round trip.
     void loadActivity(db, 50)
-      .then((a) => setActivity(a))
-      .catch((err) => console.error('[dashboard] activity failed:', err))
+      .then((a) => {
+        setActivity(a)
+        setErrors((e) => ({ ...e, activity: false }))
+      })
+      .catch((err) => {
+        console.error('[dashboard] activity failed:', err)
+        setErrors((e) => ({ ...e, activity: true }))
+      })
       .finally(() => setActivityLoading(false))
   }, [])
 
   useEffect(() => {
     loadAll()
   }, [loadAll])
+
+  const retryAll = useCallback(() => {
+    setMetricsLoading(true)
+    setSeriesLoading(true)
+    setPipelineLoading(true)
+    setResponseTimeLoading(true)
+    setActivityLoading(true)
+    loadAll()
+  }, [loadAll])
+
+  const sectionError = (
+    <div className="flex h-full min-h-32 flex-col items-center justify-center gap-3 rounded-xl border border-slate-800 bg-slate-900 px-4 py-6">
+      <p className="text-sm text-red-400">{t('common.loadError')}</p>
+      <Button variant="outline" size="sm" onClick={retryAll}>
+        {t('common.retry')}
+      </Button>
+    </div>
+  )
 
   // Range switch handler — kept in an event callback (not an effect)
   // so the setState calls stay out of the react-hooks/set-state-in-effect
@@ -110,8 +169,14 @@ export default function DashboardPage() {
       setSeriesLoading(true)
       const db = createClient()
       loadConversationsSeries(db, r)
-        .then((s) => setSeries((prev) => ({ ...prev, [r]: s })))
-        .catch((err) => console.error('[dashboard] series failed:', err))
+        .then((s) => {
+          setSeries((prev) => ({ ...prev, [r]: s }))
+          setErrors((e) => ({ ...e, series: false }))
+        })
+        .catch((err) => {
+          console.error('[dashboard] series failed:', err)
+          setErrors((e) => ({ ...e, series: true }))
+        })
         .finally(() => setSeriesLoading(false))
     },
     [series],
@@ -128,6 +193,9 @@ export default function DashboardPage() {
       </div>
 
       {/* Metric cards */}
+      {errors.metrics && !metrics ? (
+        sectionError
+      ) : (
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {metricsLoading || !metrics ? (
           Array.from({ length: 4 }).map((_, i) => <SkeletonCard key={i} />)
@@ -179,6 +247,7 @@ export default function DashboardPage() {
           </>
         )}
       </div>
+      )}
 
       {/* Quick actions */}
       <QuickActions />
@@ -192,23 +261,39 @@ export default function DashboardPage() {
           height while the line chart drove the row height. */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
         <div className="h-full lg:col-span-3">
-          <ConversationsChart
-            series={series}
-            loading={seriesLoading}
-            range={range}
-            onRangeChange={handleRangeChange}
-          />
+          {errors.series && series[range] === null ? (
+            sectionError
+          ) : (
+            <ConversationsChart
+              series={series}
+              loading={seriesLoading}
+              range={range}
+              onRangeChange={handleRangeChange}
+            />
+          )}
         </div>
         <div className="h-full lg:col-span-2">
-          <PipelineDonut data={pipeline} loading={pipelineLoading} />
+          {errors.pipeline && !pipeline ? (
+            sectionError
+          ) : (
+            <PipelineDonut data={pipeline} loading={pipelineLoading} />
+          )}
         </div>
       </div>
 
       {/* Response time */}
-      <ResponseTimeChart data={responseTime} loading={responseTimeLoading} />
+      {errors.responseTime && !responseTime ? (
+        sectionError
+      ) : (
+        <ResponseTimeChart data={responseTime} loading={responseTimeLoading} />
+      )}
 
       {/* Activity feed */}
-      <ActivityFeed items={activity} loading={activityLoading} />
+      {errors.activity && !activity ? (
+        sectionError
+      ) : (
+        <ActivityFeed items={activity} loading={activityLoading} />
+      )}
     </div>
   )
 }

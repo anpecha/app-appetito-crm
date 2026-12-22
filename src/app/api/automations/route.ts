@@ -31,7 +31,7 @@ export async function POST(request: Request) {
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   // Check automation quota before creating
-  const { data: quotaOk } = await supabase.rpc('check_quota', {
+  const { data: quotaOk } = await supabaseAdmin().rpc('check_quota', {
     p_user_id: user.id,
     p_metric_name: 'max_automations',
     p_required: 1,
@@ -118,7 +118,7 @@ export async function POST(request: Request) {
   }
 
   // Increment automation usage
-  await supabase.rpc('increment_usage', {
+  await supabaseAdmin().rpc('increment_usage', {
     p_user_id: user.id,
     p_metric_name: 'max_automations',
     p_increment: 1,

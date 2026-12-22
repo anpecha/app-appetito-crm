@@ -14,7 +14,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { KeyRound, CheckCircle, AlertTriangle, ArrowLeft } from "lucide-react";
+import { KeyRound, CheckCircle, AlertTriangle, ArrowLeft, Loader2 } from "lucide-react";
 
 // Mesma validação mínima do signup.
 const MIN_PASSWORD_LENGTH = 6;
@@ -40,9 +40,22 @@ export default function ResetPasswordPage() {
 
   useEffect(() => {
     let cancelled = false;
-    supabase.auth.getSession().then(({ data }) => {
+    // Sessão sozinha não basta (LIVE-02): exige o marcador de
+    // recuperação emitido por /auth/callback ao trocar o código do
+    // link de e-mail. O fluxo implícito do Supabase, que cai direto
+    // aqui com #access_token&type=recovery, também é prova do link.
+    const hashRecovery = new URLSearchParams(
+      window.location.hash.replace(/^#/, ""),
+    ).get("type") === "recovery";
+    Promise.all([
+      supabase.auth.getSession(),
+      fetch("/api/auth/recovery")
+        .then((r) => (r.ok ? r.json() : { recovery: false }))
+        .catch(() => ({ recovery: false })),
+    ]).then(([{ data }, marker]) => {
       if (cancelled) return;
-      setSessionState(data.session ? "ready" : "missing");
+      const hasRecovery = hashRecovery || marker?.recovery === true;
+      setSessionState(data.session && hasRecovery ? "ready" : "missing");
     });
     return () => {
       cancelled = true;
@@ -74,6 +87,9 @@ export default function ResetPasswordPage() {
       return;
     }
 
+    // Marcador é de uso único: limpa para a página voltar a exigir
+    // um link novo numa próxima visita.
+    void fetch("/api/auth/recovery", { method: "DELETE" }).catch(() => {});
     setSuccess(true);
     setLoading(false);
     // Sessão de recuperação vira sessão normal: entra direto.
@@ -103,6 +119,14 @@ export default function ResetPasswordPage() {
             </Link>
           </CardContent>
         </Card>
+      </div>
+    );
+  }
+
+  if (sessionState === "checking") {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-950 px-4">
+        <Loader2 className="h-6 w-6 animate-spin text-primary" />
       </div>
     );
   }
@@ -197,7 +221,7 @@ export default function ResetPasswordPage() {
 
             <Button
               type="submit"
-              disabled={loading || sessionState === "checking"}
+              disabled={loading}
               className="mt-2 h-10 w-full bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
               {loading ? t("common.saving") : t("settings.updatePassword")}

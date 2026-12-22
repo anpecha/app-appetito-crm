@@ -33,14 +33,19 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
   // the onboarding page, check whether onboarding is complete.
   useEffect(() => {
     if (loading || !user || pathname === "/onboarding") return;
-    fetch("/api/onboarding")
-      .then((r) => r.json())
-      .then((d) => {
-        if (!d.onboarding_completed) {
+    const controller = new AbortController();
+    fetch("/api/onboarding", { signal: controller.signal })
+      .then(async (r) => {
+        // Erro de rede/500/401 nunca redireciona: sem confirmação de que
+        // o onboarding está incompleto, ficar onde está (sem loop).
+        if (!r.ok) return;
+        const d = await r.json().catch(() => null);
+        if (d?.settings?.onboarding_completed === false) {
           router.push("/onboarding");
         }
       })
       .catch(() => {});
+    return () => controller.abort();
   }, [user, loading, pathname, router]);
 
   if (loading) {

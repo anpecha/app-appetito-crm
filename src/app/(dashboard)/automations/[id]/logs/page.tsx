@@ -11,6 +11,7 @@ import {
   ChevronRight,
 } from "lucide-react"
 
+import { useTranslations } from "next-intl"
 import { createClient } from "@/lib/supabase/client"
 import type {
   Automation,
@@ -28,13 +29,16 @@ export default function AutomationLogsPage({
 }) {
   const { id } = use(params)
   const router = useRouter()
+  const t = useTranslations()
 
   const [automation, setAutomation] = useState<Automation | null>(null)
   const [logs, setLogs] = useState<AutomationLog[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [openLogId, setOpenLogId] = useState<string | null>(null)
+  const [reloadToken, setReloadToken] = useState(0)
 
   useEffect(() => {
+    let cancelled = false
     async function load() {
       try {
         const supabase = createClient()
@@ -53,22 +57,43 @@ export default function AutomationLogsPage({
         ])
         if (autRes.error) throw autRes.error
         if (logRes.error) throw logRes.error
-        setAutomation(autRes.data as Automation | null)
+        if (cancelled) return
+        // Automação inexistente (maybeSingle nulo) é erro, não spinner.
+        if (!autRes.data) {
+          setError(t("errors.notFound"))
+          return
+        }
+        setAutomation(autRes.data as Automation)
         setLogs((logRes.data ?? []) as AutomationLog[])
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load logs")
+      } catch {
+        if (!cancelled) setError(t("common.loadError"))
       }
     }
     load()
-  }, [id])
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, reloadToken])
 
   if (error) {
     return (
       <div className="flex h-64 flex-col items-center justify-center gap-3">
         <p className="text-sm text-red-400">{error}</p>
-        <Button variant="outline" onClick={() => router.push("/automations")}>
-          Back
-        </Button>
+        <div className="flex items-center gap-3">
+          <Button
+            variant="outline"
+            onClick={() => {
+              setError(null)
+              setReloadToken((n) => n + 1)
+            }}
+          >
+            {t("common.retry")}
+          </Button>
+          <Button variant="outline" onClick={() => router.push("/automations")}>
+            {t("automations.backToList")}
+          </Button>
+        </div>
       </div>
     )
   }

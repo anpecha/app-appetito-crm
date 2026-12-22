@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  contactPhoneLookupVariants,
   isRecipientNotAllowedError,
   isValidE164,
   normalizePhone,
@@ -160,5 +161,48 @@ describe("isRecipientNotAllowedError", () => {
       false,
     );
     expect(isRecipientNotAllowedError("")).toBe(false);
+  });
+});
+
+describe("contactPhoneLookupVariants", () => {
+  it("covers BR forms: with/without 55, with/without 9th digit, + and formatted", () => {
+    const out = contactPhoneLookupVariants("5598984349284");
+    expect(out[0]).toBe("5598984349284");
+    expect(out).toEqual(
+      expect.arrayContaining([
+        "+5598984349284",
+        "98984349284", // sem código do país
+        "559884349284", // sem 9º dígito, com 55
+        "9884349284", // sem 55 e sem 9º dígito
+        "+55 98 98434-9284",
+        "(98) 98434-9284",
+        "98 98434-9284",
+      ]),
+    );
+  });
+
+  it("adds the 9th digit when Meta delivers the short form", () => {
+    const out = contactPhoneLookupVariants("559884349284");
+    expect(out).toContain("5598984349284");
+    expect(out).toContain("98984349284");
+  });
+
+  it("never aliases a landline onto a mobile (no 9th-digit toggle)", () => {
+    const out = contactPhoneLookupVariants("559832321234");
+    expect(out).toContain("9832321234");
+    expect(out).not.toContain("5598932321234");
+    expect(out).not.toContain("98932321234");
+  });
+
+  it("returns just digits and +-form for non-BR numbers", () => {
+    expect(contactPhoneLookupVariants("+37063949836")).toEqual(
+      expect.arrayContaining(["37063949836", "+37063949836"]),
+    );
+  });
+
+  it("deduplicates and handles empty input", () => {
+    const out = contactPhoneLookupVariants("5598984349284");
+    expect(new Set(out).size).toBe(out.length);
+    expect(contactPhoneLookupVariants("")).toEqual([]);
   });
 });
