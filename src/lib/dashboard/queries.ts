@@ -27,6 +27,28 @@ import type {
 
 type DB = SupabaseClient
 
+// BUG-019: o PostgREST corta a resposta num teto de linhas (1000 por
+// padrão) sem avisar. Toda leitura que agrega linhas busca página a
+// página até esgotar, senão séries/gráficos perdem os dias recentes
+// (a ordenação ascendente entregava só as linhas mais antigas).
+const PAGE_SIZE = 1000
+
+async function fetchAllRows<T>(
+  buildPage: (
+    from: number,
+    to: number,
+  ) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
+): Promise<T[]> {
+  const rows: T[] = []
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await buildPage(from, from + PAGE_SIZE - 1)
+    if (error) throw new Error(error.message)
+    const page = data ?? []
+    rows.push(...page)
+    if (page.length < PAGE_SIZE) return rows
+  }
+}
+
 // --- 1. Metric cards ---------------------------------------------------
 
 export async function loadMetrics(db: DB): Promise<MetricsBundle> {
@@ -61,7 +83,17 @@ export async function loadMetrics(db: DB): Promise<MetricsBundle> {
       .select('id', { count: 'exact', head: true })
       .gte('created_at', yesterdayStart)
       .lt('created_at', todayStart),
-    db.from('deals').select('value, status').eq('status', 'open'),
+    fetchAllRows<{ value: number | null }>((from, to) =>
+      db
+        .from('deals')
+        .select('value, status')
+        .eq('status', 'open')
+        .order('id')
+        .range(from, to),
+    ).then(
+      (data) => ({ data, error: null }),
+      (error: Error) => ({ data: null, error }),
+    ),
     db
       .from('messages')
       .select('id', { count: 'exact', head: true })
@@ -74,6 +106,21 @@ export async function loadMetrics(db: DB): Promise<MetricsBundle> {
       .gte('created_at', yesterdayStart)
       .lt('created_at', todayStart),
   ])
+
+  // Erro em qualquer contagem vira exceção: a página mostra erro+retry
+  // em vez de zeros/skeleton eterno (BUG-025).
+  for (const res of [
+    openConvCur,
+    newConvToday,
+    newConvYesterday,
+    newContactsToday,
+    newContactsYesterday,
+    openDeals,
+    messagesToday,
+    messagesYesterday,
+  ]) {
+    if (res.error) throw new Error(res.error.message)
+  }
 
   const openDealsRows = (openDeals.data ?? []) as { value: number | null }[]
   const openDealsValue = openDealsRows.reduce((sum, d) => sum + (d.value ?? 0), 0)
@@ -106,18 +153,22 @@ export async function loadConversationsSeries(
   rangeDays: number,
 ): Promise<ConversationsSeriesPoint[]> {
   const start = daysAgoStart(rangeDays - 1).toISOString()
-  const { data, error } = await db
-    .from('messages')
-    .select('created_at, sender_type')
-    .gte('created_at', start)
-    .order('created_at', { ascending: true })
-  if (error) throw error
+  const data = await fetchAllRows<{ created_at: string; sender_type: string }>(
+    (from, to) =>
+      db
+        .from('messages')
+        .select('created_at, sender_type')
+        .gte('created_at', start)
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to),
+  )
 
   const keys = lastNDayKeys(rangeDays)
   const buckets = new Map<string, { incoming: number; outgoing: number }>()
   for (const k of keys) buckets.set(k, { incoming: 0, outgoing: 0 })
 
-  for (const row of (data ?? []) as { created_at: string; sender_type: string }[]) {
+  for (const row of data) {
     const key = localDayKey(row.created_at)
     const bucket = buckets.get(key)
     if (!bucket) continue
@@ -131,14 +182,21 @@ export async function loadConversationsSeries(
 // --- 3. Pipeline donut -------------------------------------------------
 
 export async function loadPipelineDonut(db: DB): Promise<PipelineDonutData> {
-  const [stagesRes, dealsRes] = await Promise.all([
+  const [stagesRes, deals] = await Promise.all([
     db.from('pipeline_stages').select('id, name, color, pipeline_id, position').order('position'),
-    db.from('deals').select('stage_id, value, status').eq('status', 'open'),
+    fetchAllRows<{ stage_id: string; value: number | null }>((from, to) =>
+      db
+        .from('deals')
+        .select('stage_id, value, status')
+        .eq('status', 'open')
+        .order('id')
+        .range(from, to),
+    ),
   ])
+  if (stagesRes.error) throw new Error(stagesRes.error.message)
 
   const stages =
     (stagesRes.data ?? []) as { id: string; name: string; color: string }[]
-  const deals = (dealsRes.data ?? []) as { stage_id: string; value: number | null }[]
 
   const byStage = new Map<string, { count: number; total: number }>()
   for (const d of deals) {
@@ -176,19 +234,20 @@ export async function loadResponseTime(db: DB): Promise<ResponseTimeSummary> {
   // with enough overlap if the user opens the dashboard late on a
   // Monday.
   const fourteenDaysAgo = daysAgoStart(13).toISOString()
-  const { data, error } = await db
-    .from('messages')
-    .select('conversation_id, sender_type, created_at')
-    .gte('created_at', fourteenDaysAgo)
-    .order('conversation_id', { ascending: true })
-    .order('created_at', { ascending: true })
-  if (error) throw error
-
-  const rows = (data ?? []) as {
+  const rows = await fetchAllRows<{
     conversation_id: string
     sender_type: string
     created_at: string
-  }[]
+  }>((from, to) =>
+    db
+      .from('messages')
+      .select('conversation_id, sender_type, created_at')
+      .gte('created_at', fourteenDaysAgo)
+      .order('conversation_id', { ascending: true })
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, to),
+  )
 
   // Group per conversation, pair unreplied customer messages with the
   // next outbound message from the agent/bot. A single customer message
@@ -297,6 +356,10 @@ export async function loadActivity(db: DB, limit = 20): Promise<ActivityItem[]> 
       .order('created_at', { ascending: false })
       .limit(10),
   ])
+
+  for (const res of [msgs, contacts, deals, broadcasts, autoLogs]) {
+    if (res.error) throw new Error(res.error.message)
+  }
 
   const items: ActivityItem[] = []
 

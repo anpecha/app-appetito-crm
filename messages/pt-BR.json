@@ -18,6 +18,8 @@
     "beta": "Beta",
     "betaFeature": "Funcionalidade beta",
     "retry": "Tentar novamente",
+    "loadError": "Não foi possível carregar. Tente novamente.",
+    "loadMore": "Carregar mais",
     "search": "Pesquisar",
     "unnamed": "Sem nome",
     "page": "Página {page} de {total}",
@@ -150,7 +152,8 @@
     "messageDeleted": "Mensagem excluída",
     "messageReacted": "Reação à mensagem",
     "whatsappNotConnected": "WhatsApp não está conectado. Vá para Configurações para conectar sua conta.",
-    "unreadCount": "{count, plural, one {# conversa não lida} other {# conversas não lidas}}"
+    "unreadCount": "{count, plural, one {# conversa não lida} other {# conversas não lidas}}",
+    "loadOlderMessages": "Carregar mensagens anteriores"
   },
   "contacts": {
     "title": "Contatos",
@@ -300,7 +303,8 @@
     "createDeal": "Criar negócio",
     "addTag": "Adicionar tag",
     "removeTag": "Remover tag",
-    "runCount": "{count, plural, one {# execução} other {# execuções}}"
+    "runCount": "{count, plural, one {# execução} other {# execuções}}",
+    "backToList": "Voltar para Automações"
   },
   "flows": {
     "title": "Fluxos",
@@ -557,7 +561,17 @@
     "month": "mês",
     "ctaFree": "Comece grátis",
     "ctaPaid": "Assinar agora",
-    "footer": "Todos os planos incluem 14 dias de teste grátis. Sem cartão de crédito."
+    "footer": "Todos os planos incluem 14 dias de teste grátis. Sem cartão de crédito.",
+    "free": "Grátis",
+    "loading": "Carregando planos...",
+    "loadError": "Não foi possível carregar os planos. Tente novamente.",
+    "empty": "Nenhum plano disponível no momento.",
+    "retry": "Tentar novamente",
+    "paymentNotConfigured": "Pagamento ainda não configurado para este plano.",
+    "checkoutError": "Não foi possível iniciar o pagamento. Tente novamente.",
+    "alreadySubscribed": "Você já tem uma assinatura ativa. Gerencie ou troque de plano em Faturamento.",
+    "dashboard": "Painel",
+    "billing": "Faturamento"
   },
   "billing": {
     "title": "Faturamento e Plano",
@@ -582,7 +596,13 @@
     "noQuotas": "Nenhum dado de cota disponível.",
     "upgradeTitle": "Precisa de mais?",
     "upgradeDescription": "Faça upgrade do seu plano para aumentar limites e desbloquear recursos.",
-    "viewPlans": "Ver planos"
+    "viewPlans": "Ver planos",
+    "loadError": "Não foi possível carregar seu faturamento. Tente novamente.",
+    "retry": "Tentar novamente",
+    "portalError": "Não foi possível abrir o portal de assinatura. Tente novamente.",
+    "portalUnavailable": "Disponível após a primeira assinatura paga.",
+    "noPlan": "Sem plano",
+    "unlimited": "ilimitado"
   },
   "admin": {
     "title": "Painel Admin",
@@ -636,7 +656,8 @@
     "finish": "Ir para o Painel",
     "completed": "Onboarding concluído!",
     "error": "Algo deu errado. Tente novamente.",
-    "requiredCompany": "O nome da empresa é obrigatório."
+    "requiredCompany": "O nome da empresa é obrigatório.",
+    "retry": "Tentar novamente"
   },
   "errors": {
     "generic": "Algo deu errado. Tente novamente.",

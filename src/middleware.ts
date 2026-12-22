@@ -1,37 +1,59 @@
-import createMiddleware from 'next-intl/middleware'
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 import { routing } from './i18n/routing'
 
-const intlMiddleware = createMiddleware(routing)
+type Locale = (typeof routing.locales)[number]
 
-function stripLocale(pathname: string): string {
-  const segments = pathname.split('/').filter(Boolean)
-  if (segments.length > 0 && (routing.locales as readonly string[]).includes(segments[0])) {
-    return '/' + segments.slice(1).join('/')
-  }
-  return pathname
+function isLocale(value: string | undefined): value is Locale {
+  return (
+    value !== undefined &&
+    (routing.locales as readonly string[]).includes(value)
+  )
 }
 
+const PROTECTED_PATHS = [
+  '/dashboard',
+  '/inbox',
+  '/contacts',
+  '/pipelines',
+  '/broadcasts',
+  '/automations',
+  '/flows',
+  '/settings',
+  '/admin',
+  '/billing',
+  '/onboarding',
+]
+
 export async function middleware(request: NextRequest) {
-  const intlResponse = intlMiddleware(request)
+  const { pathname } = request.nextUrl
 
-  if (intlResponse.status !== 200) {
-    return intlResponse
+  // BUG-011: URL antiga/compartilhada com prefixo de locale
+  // (/en-US/login) não é mais 404 — redireciona para o caminho sem
+  // prefixo e grava o locale no cookie, que passa a valer dali em diante.
+  const segments = pathname.split('/').filter(Boolean)
+  if (segments.length > 0 && isLocale(segments[0])) {
+    const url = request.nextUrl.clone()
+    url.pathname = '/' + segments.slice(1).join('/')
+    const response = NextResponse.redirect(url)
+    response.cookies.set('NEXT_LOCALE', segments[0], {
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 60 * 60 * 24 * 365,
+    })
+    return response
   }
 
-  const locale = request.cookies.get('NEXT_LOCALE')?.value || routing.defaultLocale
-  const isRewrite = intlResponse.headers.has('x-middleware-rewrite')
+  // Locale por cookie (padrão pt-BR), injetado no header que o
+  // next-intl lê no servidor. Sem detecção por Accept-Language:
+  // visitante en/es vê o padrão em vez de cair em 404.
+  const cookieLocale = request.cookies.get('NEXT_LOCALE')?.value
+  const locale: Locale = isLocale(cookieLocale)
+    ? cookieLocale
+    : routing.defaultLocale
+  request.headers.set('X-NEXT-INTL-LOCALE', locale)
 
-  let supabaseResponse = intlResponse
-
-  if (isRewrite) {
-    request.headers.set('X-NEXT-INTL-LOCALE', locale)
-    supabaseResponse = NextResponse.next({ request })
-    for (const cookie of intlResponse.cookies.getAll()) {
-      supabaseResponse.cookies.set(cookie.name, cookie.value)
-    }
-  }
+  let supabaseResponse = NextResponse.next({ request })
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -53,30 +75,27 @@ export async function middleware(request: NextRequest) {
   )
 
   const { data: { user } } = await supabase.auth.getUser()
-  const path = stripLocale(request.nextUrl.pathname)
 
-  if (user && (path === '/' || path === '/login' || path === '/signup' || path === '/forgot-password')) {
+  if (user && (pathname === '/' || pathname === '/login' || pathname === '/signup' || pathname === '/forgot-password')) {
     const url = request.nextUrl.clone()
-    url.pathname = path === request.nextUrl.pathname ? '/dashboard' : request.nextUrl.pathname.replace(/\/[^/]+/, '') + '/dashboard'
+    url.pathname = '/dashboard'
     return NextResponse.redirect(url)
   }
 
-  const protectedPaths = ['/dashboard', '/inbox', '/contacts', '/pipelines', '/broadcasts', '/automations', '/settings', '/admin', '/billing', '/onboarding']
-  if (!user && protectedPaths.some(p => path.startsWith(p))) {
+  if (!user && PROTECTED_PATHS.some(p => pathname === p || pathname.startsWith(p + '/'))) {
     const url = request.nextUrl.clone()
-    url.pathname = path === request.nextUrl.pathname ? '/login' : request.nextUrl.pathname.replace(/\/[^/]+/, '') + '/login'
+    url.pathname = '/login'
     return NextResponse.redirect(url)
-  }
-
-  if (!user && path.startsWith('/api/whatsapp/') && !path.includes('/webhook')) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
   return supabaseResponse
 }
 
 export const config = {
+  // BUG-084: API, callback de auth e estáticos fora do middleware —
+  // as rotas /api/* autenticam por conta própria e nunca devem ser
+  // redirecionadas (webhooks, MCP, v1, crons).
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+    '/((?!api|auth|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|txt|xml)$).*)',
   ],
 }

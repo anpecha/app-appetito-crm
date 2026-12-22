@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { supabaseAdmin } from '@/lib/automations/admin-client'
 import { sendTemplateMessage } from '@/lib/whatsapp/meta-api'
 import { decrypt } from '@/lib/whatsapp/encryption'
 import {
@@ -69,18 +70,8 @@ export async function POST(request: Request) {
       return rateLimitResponse(limit)
     }
 
-    // Check broadcast quota before proceeding
-    const { data: quotaOk } = await supabase.rpc('check_quota', {
-      p_user_id: user.id,
-      p_metric_name: 'max_broadcasts_monthly',
-      p_required: 1,
-    })
-    if (quotaOk === false) {
-      return NextResponse.json(
-        { error: 'Broadcast quota exceeded for this month' },
-        { status: 403 }
-      )
-    }
+    // Quota is charged once per campaign at creation time
+    // (src/lib/broadcasts/server.ts, BUG-017) — never per batch here.
 
     const body = await request.json()
     const {
@@ -206,13 +197,6 @@ export async function POST(request: Request) {
         failedCount++
       }
     }
-
-    // Increment broadcast usage
-    await supabase.rpc('increment_usage', {
-      p_user_id: user.id,
-      p_metric_name: 'max_broadcasts_monthly',
-      p_increment: 1,
-    })
 
     return NextResponse.json({
       success: true,

@@ -20,6 +20,8 @@ interface AudienceConfig {
   type: string;
   tagIds?: string[];
   csvContacts?: { phone: string; name?: string }[];
+  customField?: { fieldId: string; operator: 'is' | 'is_not' | 'contains'; value: string };
+  excludeTagIds?: string[];
 }
 
 interface Step4Props {
@@ -32,6 +34,8 @@ interface Step4Props {
   onBack: () => void;
   isProcessing: boolean;
   progress: number;
+  scheduledAt?: string;
+  onScheduledAtChange?: (value: string) => void;
 }
 
 export function Step4ScheduleSend({
@@ -44,6 +48,8 @@ export function Step4ScheduleSend({
   onBack,
   isProcessing,
   progress,
+  scheduledAt,
+  onScheduledAtChange,
 }: Step4Props) {
   const [showConfirm, setShowConfirm] = useState(false);
   const [estimatedReach, setEstimatedReach] = useState<number>(0);
@@ -70,8 +76,27 @@ export function Step4ScheduleSend({
           setEstimatedReach(uniqueIds.size);
         } else if (audience.type === 'csv' && audience.csvContacts) {
           setEstimatedReach(audience.csvContacts.length);
+        } else if (audience.type === 'custom_field' && audience.customField) {
+          let q = supabase
+            .from('contact_custom_values')
+            .select('contact_id')
+            .eq('custom_field_id', audience.customField.fieldId);
+          if (audience.customField.operator === 'is') q = q.eq('value', audience.customField.value);
+          else if (audience.customField.operator === 'is_not') q = q.neq('value', audience.customField.value);
+          else q = q.ilike('value', `%${audience.customField.value}%`);
+          const { data } = await q;
+          setEstimatedReach(new Set((data ?? []).map((r) => r.contact_id)).size);
         } else {
           setEstimatedReach(0);
+        }
+        // Exclude tags subtract from the estimate (server enforces).
+        if (audience.excludeTagIds && audience.excludeTagIds.length > 0) {
+          const { data: excludeRows } = await supabase
+            .from('contact_tags')
+            .select('contact_id')
+            .in('tag_id', audience.excludeTagIds);
+          const excluded = new Set((excludeRows ?? []).map((r) => r.contact_id)).size;
+          setEstimatedReach((prev) => Math.max(0, prev - excluded));
         }
       } finally {
         setLoadingReach(false);
@@ -107,6 +132,19 @@ export function Step4ScheduleSend({
           onChange={(e) => onNameChange(e.target.value)}
           placeholder="e.g. Summer Sale Announcement"
           className="border-slate-700 bg-slate-800 text-white placeholder:text-slate-500"
+        />
+      </div>
+
+      {/* Schedule (optional, BUG-023) */}
+      <div>
+        <label className="mb-1.5 block text-sm font-medium text-white">
+          Schedule for later <span className="text-xs text-slate-500">(optional — leave empty to send now)</span>
+        </label>
+        <Input
+          type="datetime-local"
+          value={scheduledAt ?? ''}
+          onChange={(e) => onScheduledAtChange?.(e.target.value)}
+          className="border-slate-700 bg-slate-800 text-white [color-scheme:dark]"
         />
       </div>
 

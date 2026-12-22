@@ -20,9 +20,12 @@ export const metadata: Metadata = {
   },
   description:
     "Zapiloto, seu copiloto de vendas no WhatsApp: CRM com WhatsApp integrado, automações visuais, chatbot IA e pipeline de vendas para sua empresa vender mais e trabalhar menos.",
+  // Indexável por padrão: landing e /pricing são as páginas públicas
+  // de venda. O noindex fica nos layouts de (auth) e (dashboard),
+  // que cobrem login/signup e todo o app logado (incl. admin).
   robots: {
-    index: false,
-    follow: false,
+    index: true,
+    follow: true,
   },
   icons: {
     icon: [{ url: "/icon" }],

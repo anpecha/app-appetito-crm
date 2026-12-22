@@ -18,6 +18,8 @@
     "beta": "Beta",
     "betaFeature": "Beta feature",
     "retry": "Retry",
+    "loadError": "Could not load. Please try again.",
+    "loadMore": "Load more",
     "search": "Search",
     "unnamed": "Unnamed",
     "page": "Page {page} of {total}",
@@ -150,7 +152,8 @@
     "messageDeleted": "Message deleted",
     "messageReacted": "Message reacted",
     "whatsappNotConnected": "WhatsApp is not connected. Go to Settings to connect your account.",
-    "unreadCount": "{count, plural, one {# unread conversation} other {# unread conversations}}"
+    "unreadCount": "{count, plural, one {# unread conversation} other {# unread conversations}}",
+    "loadOlderMessages": "Load older messages"
   },
   "contacts": {
     "title": "Contacts",
@@ -300,7 +303,8 @@
     "createDeal": "Create deal",
     "addTag": "Add tag",
     "removeTag": "Remove tag",
-    "runCount": "{count, plural, one {# run} other {# runs}}"
+    "runCount": "{count, plural, one {# run} other {# runs}}",
+    "backToList": "Back to Automations"
   },
   "flows": {
     "title": "Flows",
@@ -557,7 +561,17 @@
     "month": "month",
     "ctaFree": "Get started free",
     "ctaPaid": "Subscribe now",
-    "footer": "All plans include a 14-day free trial. No credit card required."
+    "footer": "All plans include a 14-day free trial. No credit card required.",
+    "free": "Free",
+    "loading": "Loading plans...",
+    "loadError": "Could not load plans. Please try again.",
+    "empty": "No plans available right now.",
+    "retry": "Try again",
+    "paymentNotConfigured": "Payment is not configured yet for this plan.",
+    "checkoutError": "Could not start checkout. Please try again.",
+    "alreadySubscribed": "You already have an active subscription. Manage or change your plan under Billing.",
+    "dashboard": "Dashboard",
+    "billing": "Billing"
   },
   "billing": {
     "title": "Billing & Plan",
@@ -582,7 +596,13 @@
     "noQuotas": "No quota data available.",
     "upgradeTitle": "Need more?",
     "upgradeDescription": "Upgrade your plan to increase limits and unlock features.",
-    "viewPlans": "View plans"
+    "viewPlans": "View plans",
+    "loadError": "Could not load your billing. Please try again.",
+    "retry": "Try again",
+    "portalError": "Could not open the subscription portal. Please try again.",
+    "portalUnavailable": "Available after your first paid subscription.",
+    "noPlan": "No plan",
+    "unlimited": "unlimited"
   },
   "admin": {
     "title": "Admin Panel",
@@ -636,7 +656,8 @@
     "finish": "Go to Dashboard",
     "completed": "Onboarding completed!",
     "error": "Something went wrong. Please try again.",
-    "requiredCompany": "Company name is required."
+    "requiredCompany": "Company name is required.",
+    "retry": "Retry"
   },
   "errors": {
     "generic": "Something went wrong. Please try again.",

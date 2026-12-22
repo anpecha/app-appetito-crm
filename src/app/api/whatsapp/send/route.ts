@@ -45,6 +45,7 @@ export async function POST(request: Request) {
       content_text,
       media_url,
       template_name,
+      template_language,
       template_params,
       reply_to_message_id,
     } = body
@@ -184,6 +185,12 @@ export async function POST(request: Request) {
           accessToken,
           to: phone,
           templateName: template_name,
+          // Forward the template's own language (BUG-016); the
+          // en_US default in meta-api applies only when absent.
+          language:
+            typeof template_language === 'string' && template_language
+              ? template_language
+              : undefined,
           params: template_params || [],
           contextMessageId,
         })
@@ -284,7 +291,7 @@ export async function POST(request: Request) {
       .eq('id', conversation_id)
 
     // Increment message usage
-    await supabase.rpc('increment_usage', {
+    await supabaseAdmin().rpc('increment_usage', {
       p_user_id: user.id,
       p_metric_name: 'max_messages_monthly',
       p_increment: 1,

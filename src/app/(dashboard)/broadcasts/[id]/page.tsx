@@ -156,6 +156,25 @@ export default function BroadcastDetailPage() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
+  const [acting, setActing] = useState(false);
+
+  async function handleAction(action: 'send' | 'cancel') {
+    setActing(true);
+    try {
+      const res = await fetch(`/api/broadcasts/${broadcastId}/${action}`, {
+        method: 'POST',
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || `Failed (HTTP ${res.status})`);
+      toast.success(action === 'send' ? 'Broadcast sending…' : 'Broadcast cancelled');
+      window.location.reload();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Action failed');
+    } finally {
+      setActing(false);
+    }
+  }
+
   useEffect(() => {
     async function fetchData() {
       try {
@@ -170,14 +189,21 @@ export default function BroadcastDetailPage() {
         if (bcError) throw bcError;
         setBroadcast(bc);
 
-        const { data: recs, error: recsError } = await supabase
-          .from('broadcast_recipients')
-          .select('*, contact:contacts(*)')
-          .eq('broadcast_id', broadcastId)
-          .order('created_at', { ascending: false });
-
-        if (recsError) throw recsError;
-        setRecipients(recs ?? []);
+        // Paginate recipients until exhausted (BUG-019: no silent
+        // truncation at the PostgREST row cap).
+        const all: BroadcastRecipient[] = [];
+        for (let from = 0; ; from += 1000) {
+          const { data: recs, error: recsError } = await supabase
+            .from('broadcast_recipients')
+            .select('*, contact:contacts(*)')
+            .eq('broadcast_id', broadcastId)
+            .order('created_at', { ascending: false })
+            .range(from, from + 999);
+          if (recsError) throw recsError;
+          all.push(...((recs ?? []) as BroadcastRecipient[]));
+          if (!recs || recs.length < 1000) break;
+        }
+        setRecipients(all);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to load broadcast');
       } finally {
@@ -186,6 +212,15 @@ export default function BroadcastDetailPage() {
     }
 
     fetchData();
+    const timer = setInterval(() => {
+      setBroadcast((current) => {
+        if (current && (current.status === 'sending' || current.status === 'scheduled')) {
+          fetchData();
+        }
+        return current;
+      });
+    }, 5000);
+    return () => clearInterval(timer);
   }, [broadcastId]);
 
   const filteredRecipients = useMemo(
@@ -301,6 +336,63 @@ export default function BroadcastDetailPage() {
               </span>
             </div>
           </div>
+        </div>
+
+        {/* Send / resume / cancel / edit draft (BUG-018/023) */}
+        <div className="flex flex-wrap items-center gap-2">
+          {(broadcast.status === 'draft' || broadcast.status === 'failed') && (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => router.push(`/broadcasts/new?draft=${broadcastId}`)}
+                className="border-slate-700 text-slate-300"
+              >
+                Edit in wizard
+              </Button>
+              <Button
+                size="sm"
+                disabled={acting}
+                onClick={() => handleAction('send')}
+                className="bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+              >
+                <Send className="h-4 w-4" /> Send now
+              </Button>
+            </>
+          )}
+          {broadcast.status === 'sending' && (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={acting}
+                onClick={() => handleAction('send')}
+                className="border-slate-700 text-slate-300"
+              >
+                Resume sending
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={acting}
+                onClick={() => handleAction('cancel')}
+                className="border-red-500/40 text-red-300 hover:bg-red-500/10"
+              >
+                Cancel sending
+              </Button>
+            </>
+          )}
+          {broadcast.status === 'scheduled' && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={acting}
+              onClick={() => handleAction('cancel')}
+              className="border-red-500/40 text-red-300 hover:bg-red-500/10"
+            >
+              Cancel schedule
+            </Button>
+          )}
         </div>
 
         {/* Delete — inline-confirm pattern matches the pipeline-settings

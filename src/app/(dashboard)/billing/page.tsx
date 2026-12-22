@@ -1,41 +1,61 @@
 'use client'
 
 import { useTranslations } from 'next-intl'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
 import { Loader2, CheckCircle, AlertCircle, CreditCard, ExternalLink } from 'lucide-react'
 import { Link } from '@/i18n/navigation'
-import type { Subscription, Quotas } from '@/types/billing'
+import { isUnlimited, type NormalizedQuotas } from '@/lib/billing/quotas'
+import type { Subscription } from '@/types/billing'
 
 export default function BillingPage() {
   const t = useTranslations('billing')
   const [subscription, setSubscription] = useState<Subscription | null>(null)
-  const [quotas, setQuotas] = useState<Quotas | null>(null)
+  const [quotas, setQuotas] = useState<NormalizedQuotas | null>(null)
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(false)
   const [portalLoading, setPortalLoading] = useState(false)
+  const [portalError, setPortalError] = useState<string | null>(null)
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    setLoadError(false)
+    try {
+      const [subRes, quotaRes] = await Promise.all([
+        fetch('/api/billing/subscription'),
+        fetch('/api/billing/quotas'),
+      ])
+      if (!subRes.ok || !quotaRes.ok) throw new Error('billing load failed')
+      const [subData, quotaData] = await Promise.all([subRes.json(), quotaRes.json()])
+      setSubscription(subData.subscription || null)
+      setQuotas(quotaData.quotas || null)
+    } catch {
+      setLoadError(true)
+    } finally {
+      setLoading(false)
+    }
+  }, [])
 
   useEffect(() => {
-    Promise.all([
-      fetch('/api/billing/subscription').then((r) => r.json()),
-      fetch('/api/billing/quotas').then((r) => r.json()),
-    ])
-      .then(([subData, quotaData]) => {
-        setSubscription(subData.subscription || null)
-        setQuotas(quotaData.quotas || null)
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false))
-  }, [])
+    void load()
+  }, [load])
 
   async function handlePortal() {
     setPortalLoading(true)
+    setPortalError(null)
     try {
       const r = await fetch('/api/billing/portal', { method: 'POST' })
-      const d = await r.json()
-      if (d.url) window.location.href = d.url
+      const d = await r.json().catch(() => ({}))
+      if (r.ok && d.url) {
+        window.location.href = d.url
+        return
+      }
+      setPortalError(t('portalError'))
+    } catch {
+      setPortalError(t('portalError'))
     } finally {
       setPortalLoading(false)
     }
@@ -49,6 +69,18 @@ export default function BillingPage() {
     )
   }
 
+  if (loadError) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-4 p-6 text-center">
+        <AlertCircle className="size-8 text-destructive" />
+        <p className="text-sm text-muted-foreground">{t('loadError')}</p>
+        <Button variant="outline" onClick={() => void load()}>
+          {t('retry')}
+        </Button>
+      </div>
+    )
+  }
+
   const statusVariant = (status: string) => {
     switch (status) {
       case 'active': return 'default'
@@ -58,9 +90,20 @@ export default function BillingPage() {
     }
   }
 
-  const planName = subscription?.plan?.name || 'Free'
-  const statusLabel = subscription?.status || 'active'
+  const planName = subscription?.plan?.name || t('noPlan')
+  const statusLabel = subscription?.status || null
   const trialEnd = subscription?.trial_end
+  const hasStripeCustomer = Boolean(subscription?.stripe_customer_id)
+
+  // Chaves curtas já mapeadas no servidor (max_contacts → contacts);
+  // optional chaining: métrica ausente simplesmente não renderiza.
+  const usageRows = [
+    { label: t('contacts'), quota: quotas?.contacts },
+    { label: t('broadcasts'), quota: quotas?.broadcasts },
+    { label: t('messages'), quota: quotas?.messages },
+    { label: t('automations'), quota: quotas?.automations },
+    { label: t('flows'), quota: quotas?.flows },
+  ].filter((row) => row.quota)
 
   return (
     <div className="space-y-6 p-6">
@@ -74,9 +117,11 @@ export default function BillingPage() {
           <CardHeader>
             <CardTitle className="flex items-center justify-between">
               <span>{t('currentPlan')}</span>
-              <Badge variant={statusVariant(statusLabel)} className="capitalize">
-                {statusLabel === 'trial' ? t('trial') : statusLabel}
-              </Badge>
+              {statusLabel && (
+                <Badge variant={statusVariant(statusLabel)} className="capitalize">
+                  {statusLabel === 'trial' ? t('trial') : statusLabel}
+                </Badge>
+              )}
             </CardTitle>
             <CardDescription>{t('yourPlanIs')} <strong>{planName}</strong></CardDescription>
           </CardHeader>
@@ -111,13 +156,17 @@ export default function BillingPage() {
                 <span>{t('activePlan')}</span>
               </div>
             )}
+            {portalError && (
+              <p role="alert" className="text-sm text-destructive">{portalError}</p>
+            )}
           </CardContent>
           <CardFooter>
             <Button
               variant="outline"
               className="w-full gap-2"
-              onClick={handlePortal}
-              disabled={portalLoading}
+              onClick={() => void handlePortal()}
+              disabled={portalLoading || !hasStripeCustomer}
+              title={!hasStripeCustomer ? t('portalUnavailable') : undefined}
             >
               {portalLoading ? (
                 <Loader2 className="size-4 animate-spin" />
@@ -135,39 +184,17 @@ export default function BillingPage() {
             <CardDescription>{t('usageDescription')}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            {quotas ? (
-              <>
+            {usageRows.length > 0 ? (
+              usageRows.map((row) => (
                 <UsageBar
-                  label={t('contacts')}
-                  used={quotas.contacts.used}
-                  limit={quotas.contacts.limit}
+                  key={row.label}
+                  label={row.label}
+                  used={row.quota!.used}
+                  limit={row.quota!.limit}
                   unit={t('units')}
+                  unlimitedLabel={t('unlimited')}
                 />
-                <UsageBar
-                  label={t('broadcasts')}
-                  used={quotas.broadcasts.used}
-                  limit={quotas.broadcasts.limit}
-                  unit={t('units')}
-                />
-                <UsageBar
-                  label={t('messages')}
-                  used={quotas.messages.used}
-                  limit={quotas.messages.limit}
-                  unit={t('units')}
-                />
-                <UsageBar
-                  label={t('automations')}
-                  used={quotas.automations.used}
-                  limit={quotas.automations.limit}
-                  unit={t('units')}
-                />
-                <UsageBar
-                  label={t('flows')}
-                  used={quotas.flows.used}
-                  limit={quotas.flows.limit}
-                  unit={t('units')}
-                />
-              </>
+              ))
             ) : (
               <p className="text-sm text-muted-foreground">{t('noQuotas')}</p>
             )}
@@ -198,13 +225,16 @@ function UsageBar({
   used,
   limit,
   unit,
+  unlimitedLabel,
 }: {
   label: string
   used: number
   limit: number
   unit: string
+  unlimitedLabel: string
 }) {
-  const pct = limit > 0 ? Math.min((used / limit) * 100, 100) : 100
+  const unlimited = isUnlimited(limit)
+  const pct = unlimited ? 0 : limit > 0 ? Math.min((used / limit) * 100, 100) : used > 0 ? 100 : 0
   const variant = pct >= 90 ? 'destructive' : pct >= 70 ? 'warning' : 'default'
 
   return (
@@ -212,7 +242,7 @@ function UsageBar({
       <div className="mb-1 flex items-center justify-between text-sm">
         <span>{label}</span>
         <span className="text-muted-foreground">
-          {used}{unit} / {limit === Infinity ? '∞' : limit}{unit}
+          {used}{unit} / {unlimited ? unlimitedLabel : `${limit}${unit}`}
         </span>
       </div>
       <Progress

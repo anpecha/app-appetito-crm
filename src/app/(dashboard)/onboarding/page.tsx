@@ -1,7 +1,7 @@
 'use client'
 
 import { useTranslations } from 'next-intl'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from '@/i18n/navigation'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
@@ -19,8 +19,8 @@ const steps: Step[] = ['company', 'team', 'whatsapp', 'done']
 export default function OnboardingPage() {
   const t = useTranslations('onboarding')
   const router = useRouter()
-  const [settings, setSettings] = useState<TenantSettings | null>(null)
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(false)
   const [step, setStep] = useState<Step>('company')
   const [saving, setSaving] = useState(false)
 
@@ -30,21 +30,46 @@ export default function OnboardingPage() {
   const [industry, setIndustry] = useState('')
   const [goal, setGoal] = useState('')
 
-  useEffect(() => {
-    fetch('/api/onboarding')
-      .then((r) => r.json())
-      .then((d) => {
-        if (d.onboarding_completed) {
-          router.push('/dashboard')
-          return
-        }
-        setSettings(d)
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false))
+  // Carrega o estado salvo: pré-preenche os campos e retoma o passo
+  // salvo (BUG-039). onboarding_step é o índice do próximo passo
+  // (0 company … 3 done, 4 concluído).
+  const load = useCallback(async () => {
+    setLoading(true)
+    setLoadError(false)
+    try {
+      const r = await fetch('/api/onboarding')
+      if (!r.ok) throw new Error(`HTTP ${r.status}`)
+      const d = await r.json()
+      const settings = d?.settings as TenantSettings | undefined
+      if (!settings) throw new Error('Missing settings')
+      if (settings.onboarding_completed) {
+        router.push('/dashboard')
+        return
+      }
+      setCompanyName(settings.company_name ?? '')
+      setCompanySize(settings.company_size ?? '')
+      const metadata = settings.metadata ?? {}
+      setIndustry(typeof metadata.industry === 'string' ? metadata.industry : '')
+      setGoal(typeof metadata.goal === 'string' ? metadata.goal : '')
+      const savedStep = Math.min(
+        Math.max(settings.onboarding_step ?? 0, 0),
+        steps.length - 1,
+      )
+      setStep(steps[savedStep])
+    } catch {
+      setLoadError(true)
+    } finally {
+      setLoading(false)
+    }
   }, [router])
 
-  async function saveStep(data: Record<string, unknown>) {
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  // Retorna true só com resposta ok — quem chama só avança de passo
+  // nesse caso; em falha mostra toast e permanece no passo atual.
+  async function saveStep(data: Record<string, unknown>): Promise<boolean> {
     setSaving(true)
     try {
       const r = await fetch('/api/onboarding', {
@@ -52,9 +77,11 @@ export default function OnboardingPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(data),
       })
-      if (!r.ok) throw new Error()
+      if (!r.ok) throw new Error(`HTTP ${r.status}`)
+      return true
     } catch {
       toast.error(t('error'))
+      return false
     } finally {
       setSaving(false)
     }
@@ -62,37 +89,31 @@ export default function OnboardingPage() {
 
   async function handleCompanyNext() {
     if (!companyName.trim()) return toast.error(t('requiredCompany'))
-    await saveStep({
+    const ok = await saveStep({
       company_name: companyName,
       company_size: companySize || null,
       industry: industry || null,
       goal: goal || null,
+      onboarding_step: 1,
     })
-    setStep('team')
+    if (ok) setStep('team')
   }
 
   async function handleTeamNext() {
-    setStep('whatsapp')
+    const ok = await saveStep({ onboarding_step: 2 })
+    if (ok) setStep('whatsapp')
   }
 
   async function handleWhatsappNext() {
-    setStep('done')
+    const ok = await saveStep({ onboarding_step: 3 })
+    if (ok) setStep('done')
   }
 
   async function handleComplete() {
-    setSaving(true)
-    try {
-      const r = await fetch('/api/onboarding', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ onboarding_completed: true, onboarding_step: 4 }),
-      })
-      if (r.ok) {
-        toast.success(t('completed'))
-        router.push('/dashboard')
-      }
-    } finally {
-      setSaving(false)
+    const ok = await saveStep({ onboarding_completed: true, onboarding_step: 4 })
+    if (ok) {
+      toast.success(t('completed'))
+      router.push('/dashboard')
     }
   }
 
@@ -102,6 +123,17 @@ export default function OnboardingPage() {
     return (
       <div className="flex h-full items-center justify-center">
         <Loader2 className="size-8 animate-spin text-muted-foreground" />
+      </div>
+    )
+  }
+
+  if (loadError) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-3">
+        <p className="text-sm text-red-400">{t('error')}</p>
+        <Button variant="outline" onClick={() => void load()}>
+          {t('retry')}
+        </Button>
       </div>
     )
   }
@@ -237,7 +269,7 @@ export default function OnboardingPage() {
               {t('back')}
             </Button>
           )}
-          {(stepIndex === 0 || stepIndex === 0) && step !== 'done' && (
+          {step === 'company' && (
             <Button
               className="ml-auto"
               onClick={handleCompanyNext}
@@ -247,13 +279,13 @@ export default function OnboardingPage() {
             </Button>
           )}
           {step === 'team' && (
-            <Button className="ml-auto" onClick={handleTeamNext}>
-              {t('next')}
+            <Button className="ml-auto" onClick={handleTeamNext} disabled={saving}>
+              {saving ? <Loader2 className="size-4 animate-spin" /> : t('next')}
             </Button>
           )}
           {step === 'whatsapp' && (
-            <Button className="ml-auto" onClick={handleWhatsappNext}>
-              {t('next')}
+            <Button className="ml-auto" onClick={handleWhatsappNext} disabled={saving}>
+              {saving ? <Loader2 className="size-4 animate-spin" /> : t('next')}
             </Button>
           )}
           {step === 'done' && (

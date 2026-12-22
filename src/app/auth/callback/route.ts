@@ -2,6 +2,11 @@ import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 
 import { safeNextPath } from '@/lib/auth/safe-next';
+import {
+  createRecoveryMarker,
+  RECOVERY_COOKIE_NAME,
+  RECOVERY_MARKER_TTL_SECONDS,
+} from '@/lib/auth/recovery-marker';
 
 /**
  * Destino dos links de e-mail do Supabase Auth:
@@ -58,6 +63,21 @@ export async function GET(request: NextRequest) {
 
   if (error) {
     return loginWithError();
+  }
+
+  // Link de recuperação: emite o marcador assinado que /reset-password
+  // exige além da sessão (LIVE-02). Sessão normal logada não tem o
+  // marcador e não troca a senha por aquela página sem reautenticação.
+  const isRecovery = type === 'recovery' || next === '/reset-password';
+  const secret = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (isRecovery && secret) {
+    response.cookies.set(RECOVERY_COOKIE_NAME, createRecoveryMarker(secret), {
+      httpOnly: true,
+      sameSite: 'lax',
+      path: '/',
+      maxAge: RECOVERY_MARKER_TTL_SECONDS,
+      secure: process.env.NODE_ENV === 'production',
+    });
   }
 
   return response;

@@ -42,8 +42,34 @@ Opcionais, conforme o recurso usado:
 | --- | --- |
 | `STRIPE_SECRET_KEY` | **segredo** (billing) |
 | `STRIPE_WEBHOOK_SECRET` | **segredo** (billing) |
-| `AUTOMATION_CRON_SECRET` | **segredo** (Wait steps/cron de automações) |
+| `AUTOMATION_CRON_SECRET` | **segredo** (obrigatório para o cron — ver abaixo) |
 | `BACKEND_API_URL`, `POTENCIALIZADOR_API_URL`, `ROBO_API_URL`, `CARTAODIGITAL_API_URL` | URLs dos microsserviços do Appetito (proxy) |
+
+## Cron (automações, flows, expiração de trial)
+
+O Worker tem um **Cron Trigger a cada 5 minutos** (`triggers.crons`
+no `wrangler.jsonc`: `*/5 * * * *`). Como o worker gerado pelo
+OpenNext só exporta o handler `fetch`, o `main` do wrangler é o
+`custom-worker.ts` na raiz do repo: ele reexporta o `fetch` do
+OpenNext sem alteração e adiciona o handler `scheduled`, que chama
+`GET /api/automations/cron` (retoma steps "Wait" e expira trials via
+RPC `expire_trial_subscriptions`) e `GET /api/flows/cron` (expira
+flow runs abandonados) pelo binding de auto-referência
+`WORKER_SELF_REFERENCE`, com o header `x-cron-secret`.
+
+Para funcionar é obrigatório cadastrar o secret
+**`AUTOMATION_CRON_SECRET`** no Worker (painel da Cloudflare ou
+`wrangler secret put AUTOMATION_CRON_SECRET`), com um valor aleatório
+longo gerado pelo operador — nunca no repo nem em chat. Sem ele, o
+`scheduled` registra erro no log e não chama os endpoints, e as
+rotas HTTP de cron respondem 503 (continuam acessíveis a um pinger
+externo que envie o mesmo header, como alternativa/backup).
+
+Atenção no deploy: o `custom-worker.ts` importa
+`.open-next/worker.js`, então o build do OpenNext precisa rodar antes
+do `wrangler deploy` — os scripts `npm run preview`/`npm run deploy`
+já fazem isso. Não rode `wrangler deploy` direto num clone sem
+`.open-next/` gerado.
 
 ## Limitações conhecidas no Workers
 

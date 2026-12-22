@@ -1,6 +1,14 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "main": ".open-next/worker.js",
+  // Custom entrypoint wrapping the OpenNext-generated worker to add
+  // the `scheduled` (Cron Trigger) handler. Requires
+  // `opennextjs-cloudflare build` first (npm run preview/deploy do).
+  "main": "custom-worker.ts",
+  "triggers": {
+    // Automations wait-step resume + flow-run sweep + trial expiry,
+    // via /api/automations/cron and /api/flows/cron (BUG-014).
+    "crons": ["*/5 * * * *"]
+  },
   "name": "appetito-crm",
   "compatibility_date": "2026-12-21",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],

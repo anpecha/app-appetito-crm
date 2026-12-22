@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { CustomField, Tag } from '@/types';
+import { parseAudienceCsv } from '@/lib/broadcasts/variables';
 import { Button } from '@/components/ui/button';
 import {
   Users,
@@ -385,6 +386,37 @@ export function Step2SelectAudience({
                 className="h-9 rounded-lg border border-slate-700 bg-slate-800 px-2.5 text-sm text-white outline-none placeholder:text-slate-500 focus:border-primary focus:ring-1 focus:ring-primary"
               />
             </div>
+          )}
+        </div>
+      )}
+
+      {audience.type === 'csv' && (
+        <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/50 p-4">
+          <p className="text-sm font-medium text-white">Upload CSV</p>
+          <p className="text-xs text-slate-400">
+            CSV with phone numbers (comma or semicolon separated). Optional
+            header row: phone/telefone and name/nome. Contacts that do not
+            exist yet are created when the broadcast is queued.
+          </p>
+          <input
+            type="file"
+            accept=".csv,text/csv"
+            className="block w-full text-sm text-slate-300 file:mr-3 file:rounded-lg file:border file:border-slate-700 file:bg-slate-800 file:px-3 file:py-1.5 file:text-sm file:text-white"
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              const text = await file.text();
+              const csvContacts = parseAudienceCsv(text);
+              onUpdate({ ...audience, type: 'csv', csvContacts });
+            }}
+          />
+          {audience.csvContacts && audience.csvContacts.length > 0 ? (
+            <p className="text-xs text-primary">
+              {audience.csvContacts.length.toLocaleString()} valid phone
+              numbers loaded.
+            </p>
+          ) : (
+            <p className="text-xs text-slate-500">No file loaded yet.</p>
           )}
         </div>
       )}

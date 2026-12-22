@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { toast } from 'sonner';
@@ -40,6 +41,39 @@ export default function NewBroadcastPage() {
     Record<string, { type: 'static' | 'field' | 'custom_field'; value: string }>
   >({});
   const [name, setName] = useState('');
+  const [scheduledAt, setScheduledAt] = useState('');
+  const searchParams = useSearchParams();
+  const draftId = searchParams.get('draft') ?? undefined;
+
+  // BUG-023: resume a saved draft with its full configuration.
+  useEffect(() => {
+    if (!draftId) return;
+    (async () => {
+      const supabase = createClient();
+      const { data: draft } = await supabase
+        .from('broadcasts')
+        .select('*')
+        .eq('id', draftId)
+        .eq('status', 'draft')
+        .maybeSingle();
+      if (!draft) return;
+      setName(draft.name ?? '');
+      const cfg = draft.config as
+        | { audience?: typeof audience; variables?: typeof variables }
+        | null;
+      if (cfg?.audience) setAudience(cfg.audience);
+      if (cfg?.variables) setVariables(cfg.variables);
+      else if (draft.template_variables) setVariables(draft.template_variables);
+      const { data: tpl } = await supabase
+        .from('message_templates')
+        .select('*')
+        .eq('name', draft.template_name)
+        .eq('language', draft.template_language)
+        .maybeSingle();
+      if (tpl) setTemplate(tpl);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftId]);
 
   async function handleSend() {
     if (!template) return;
@@ -48,6 +82,9 @@ export default function NewBroadcastPage() {
       const broadcastId = await createAndSendBroadcast({
         name,
         template,
+        mode: scheduledAt ? 'schedule' : 'send',
+        scheduledAt: scheduledAt ? new Date(scheduledAt).toISOString() : null,
+        existingId: draftId,
         audience: {
           type: audience.type,
           tagIds: audience.tagIds,
@@ -67,55 +104,26 @@ export default function NewBroadcastPage() {
     }
   }
 
-  /**
-   * Writes a draft broadcast row — no recipients, no sending. The user
-   * can revisit it via the list page to finish the flow later. We
-   * don't persist the in-progress audience/variable config here
-   * because the current schema doesn't carry it past `audience_filter`
-   * and `template_variables`; those are enough for the user to
-   * recognize the draft but not to exactly round-trip into the wizard.
-   * A full resume-draft UX is a future polish.
-   */
+  /** Save/update a draft with the FULL wizard configuration (BUG-023). */
   async function handleSaveDraft() {
     if (!template || !name.trim()) {
       toast.error('Give the broadcast a name before saving a draft.');
       return;
     }
-    const supabase = createClient();
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-    const user = session?.user;
-    if (!user) {
-      toast.error('Not signed in.');
-      return;
+    try {
+      await createAndSendBroadcast({
+        name,
+        template,
+        audience,
+        variables,
+        mode: 'draft',
+        existingId: draftId,
+      });
+      toast.success('Draft saved');
+      router.push('/broadcasts');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to save draft');
     }
-
-    const { error } = await supabase.from('broadcasts').insert({
-      user_id: user.id,
-      name: name.trim(),
-      template_name: template.name,
-      template_language: template.language ?? 'en_US',
-      template_variables: variables,
-      audience_filter: {
-        type: audience.type,
-        tagIds: audience.tagIds,
-      },
-      status: 'draft',
-      total_recipients: 0,
-      sent_count: 0,
-      delivered_count: 0,
-      read_count: 0,
-      replied_count: 0,
-      failed_count: 0,
-    });
-
-    if (error) {
-      toast.error(`Failed to save draft: ${error.message}`);
-      return;
-    }
-    toast.success('Draft saved');
-    router.push('/broadcasts');
   }
 
   return (
@@ -180,7 +188,11 @@ export default function NewBroadcastPage() {
           {currentStep === 0 && (
             <Step1ChooseTemplate
               selectedTemplate={template}
-              onSelect={setTemplate}
+              onSelect={(t) => {
+                // BUG-024: variables belong to the previous template.
+                if (t.id !== template?.id) setVariables({});
+                setTemplate(t);
+              }}
               onNext={() => setCurrentStep(1)}
               onBack={() => router.push('/broadcasts')}
             />
@@ -213,6 +225,8 @@ export default function NewBroadcastPage() {
               onBack={() => setCurrentStep(2)}
               isProcessing={isProcessing}
               progress={progress}
+              scheduledAt={scheduledAt}
+              onScheduledAtChange={setScheduledAt}
             />
           )}
         </div>

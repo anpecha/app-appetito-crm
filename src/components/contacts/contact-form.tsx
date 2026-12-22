@@ -107,13 +107,15 @@ export function ContactForm({
           .eq('id', contactId);
         if (error) throw error;
       } else {
-        // Check contact quota before creating
-        const { data: quotaOk } = await supabase.rpc('check_quota', {
-          p_user_id: user.id,
-          p_metric_name: 'max_contacts',
-          p_required: 1,
+        // Check contact quota before creating (server-side: quota RPCs
+        // are service-role only since migration 018, BUG-005)
+        const quotaRes = await fetch('/api/usage', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'check', metric: 'max_contacts' }),
         });
-        if (quotaOk === false) {
+        const quota = await quotaRes.json().catch(() => null);
+        if (quotaRes.ok && quota?.ok === false) {
           throw new Error('Contact quota exceeded for your plan');
         }
         const { data, error } = await supabase
@@ -129,12 +131,12 @@ export function ContactForm({
           .single();
         if (error) throw error;
         contactId = data.id;
-        // Increment contact usage for new contacts
-        await supabase.rpc('increment_usage', {
-          p_user_id: user.id,
-          p_metric_name: 'max_contacts',
-          p_increment: 1,
-        });
+        // Increment contact usage for new contacts (server-side, BUG-005)
+        await fetch('/api/usage', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'increment', metric: 'max_contacts' }),
+        }).catch(() => {});
       }
 
       // Sync tags

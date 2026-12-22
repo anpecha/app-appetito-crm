@@ -1,8 +1,15 @@
-import { NextResponse } from 'next/server'
+import { NextResponse, after } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { decrypt, encrypt, isLegacyFormat } from '@/lib/whatsapp/encryption'
 import { getMediaUrl, downloadMedia } from '@/lib/whatsapp/meta-api'
-import { normalizePhone, phonesMatch } from '@/lib/whatsapp/phone-utils'
+import {
+  contactPhoneLookupVariants,
+  normalizePhone,
+} from '@/lib/whatsapp/phone-utils'
+import {
+  isUniqueViolation,
+  messageStatusPreviousStates,
+} from '@/lib/whatsapp/webhook-guards'
 import { verifyMetaWebhookSignature } from '@/lib/whatsapp/webhook-signature'
 import { runAutomationsForTrigger } from '@/lib/automations/engine'
 import { dispatchInboundToFlows } from '@/lib/flows/engine'
@@ -119,21 +126,24 @@ export async function GET(request: Request) {
     }
 
     if (matchedConfig) {
-      // Fire-and-forget GCM upgrade. Safe to run on every subscribe
-      // since it's a no-op once the column is already GCM.
+      // GCM upgrade scheduled with after() so the Workers isolate is
+      // kept alive until it lands (a bare floating promise can be
+      // dropped once the response is sent). Safe to run on every
+      // subscribe since it's a no-op once the column is already GCM.
       if (isLegacyFormat(matchedConfig.verify_token)) {
-        void supabaseAdmin()
-          .from('whatsapp_config')
-          .update({ verify_token: encrypt(verifyToken) })
-          .eq('id', matchedConfig.id)
-          .then(({ error }: { error: unknown }) => {
-            if (error) {
-              console.warn(
-                '[webhook] verify_token GCM upgrade failed:',
-                (error as { message?: string })?.message ?? error,
-              )
-            }
-          })
+        const configId = matchedConfig.id
+        after(async () => {
+          const { error } = await supabaseAdmin()
+            .from('whatsapp_config')
+            .update({ verify_token: encrypt(verifyToken) })
+            .eq('id', configId)
+          if (error) {
+            console.warn(
+              '[webhook] verify_token GCM upgrade failed:',
+              error.message ?? error,
+            )
+          }
+        })
       }
       // Return challenge as plain text
       return new Response(challenge, {
@@ -177,9 +187,18 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 })
   }
 
-  // Process asynchronously so we can ack Meta within their timeout.
-  processWebhook(body).catch((error) => {
-    console.error('Error processing webhook:', error)
+  // Ack Meta immediately, but schedule the processing with after()
+  // so it is guaranteed to run to completion: on Cloudflare Workers
+  // (via OpenNext, which passes ctx.waitUntil into the Next handler)
+  // a bare floating promise can be killed when the isolate is
+  // recycled after the response, silently losing the message while
+  // Meta believes it was delivered (BUG-008).
+  after(async () => {
+    try {
+      await processWebhook(body)
+    } catch (error) {
+      console.error('Error processing webhook:', error)
+    }
   })
 
   return NextResponse.json({ status: 'received' }, { status: 200 })
@@ -247,12 +266,21 @@ async function processWebhook(body: { entry?: WhatsAppWebhookEntry[] }) {
         const message = value.messages[i]
         const contact = value.contacts[i] || value.contacts[0]
 
-        await processMessage(
-          message,
-          contact,
-          config.user_id,
-          decryptedAccessToken
-        )
+        // One failing message must not drop the rest of the batch.
+        try {
+          await processMessage(
+            message,
+            contact,
+            config.user_id,
+            decryptedAccessToken
+          )
+        } catch (error) {
+          console.error(
+            'Error processing message:',
+            message.id,
+            error instanceof Error ? error.message : error
+          )
+        }
       }
     }
   }
@@ -306,15 +334,22 @@ async function handleStatusUpdate(status: {
   timestamp: string
   recipient_id: string
 }) {
-  // 1) Mirror onto messages (legacy behavior) — Meta's status values
-  //    already match the CHECK constraint on messages.status.
-  const { error: msgErr } = await supabaseAdmin()
-    .from('messages')
-    .update({ status: status.status })
-    .eq('message_id', status.id)
+  // 1) Mirror onto messages — Meta's status values already match the
+  //    CHECK constraint on messages.status. Guarded to forward-only
+  //    transitions so a replayed/out-of-order status event can never
+  //    regress a message (e.g. read → delivered); unknown statuses
+  //    are skipped instead of violating the CHECK constraint.
+  const previousStates = messageStatusPreviousStates(status.status)
+  if (previousStates.length > 0) {
+    const { error: msgErr } = await supabaseAdmin()
+      .from('messages')
+      .update({ status: status.status })
+      .eq('message_id', status.id)
+      .in('status', previousStates)
 
-  if (msgErr) {
-    console.error('Error updating message status:', msgErr)
+    if (msgErr) {
+      console.error('Error updating message status:', msgErr)
+    }
   }
 
   // 2) Mirror onto broadcast_recipients via whatsapp_message_id
@@ -344,10 +379,14 @@ async function handleStatusUpdate(status: {
   if (status.status === 'delivered') update.delivered_at = tsIso
   if (status.status === 'read') update.read_at = tsIso
 
+  // `.eq('status', recipient.status)` makes the transition atomic:
+  // if a concurrent/replayed event already moved the recipient, this
+  // update matches nothing instead of regressing it.
   const { error: recUpdateErr } = await supabaseAdmin()
     .from('broadcast_recipients')
     .update(update)
     .eq('id', recipient.id)
+    .eq('status', recipient.status)
 
   if (recUpdateErr) {
     console.error('Error updating broadcast recipient status:', recUpdateErr)
@@ -576,6 +615,18 @@ async function processMessage(
   })
 
   if (msgError) {
+    // Meta redelivers webhooks at-least-once. The partial unique
+    // index on messages(message_id) (migration 018) turns a replay
+    // into a unique violation: the message was already processed,
+    // so stop here — no second unread bump, no flow/automation
+    // re-dispatch, no duplicate reply flagging (BUG-008).
+    if (isUniqueViolation(msgError)) {
+      console.info(
+        '[webhook] duplicate delivery ignored for message_id:',
+        message.id,
+      )
+      return
+    }
     console.error('Error inserting message:', msgError)
     return
   }
@@ -643,8 +694,9 @@ async function processMessage(
   // Fire any automations that react to this webhook event. All dispatches
   // run here (not earlier) so the contact, conversation, and inbound
   // message all exist before any step — including send_message — runs.
-  // Fire-and-forget: a slow or failing automation must not block the
-  // webhook's 200 OK response to Meta.
+  // Awaited: the whole webhook already runs inside after(), so this
+  // does not delay the ack to Meta, and floating promises here could
+  // be dropped when the isolate is recycled (BUG-008).
   const inboundText = contentText ?? message.text?.body ?? ''
   const automationTriggers: (
     | 'new_contact_created'
@@ -665,17 +717,21 @@ async function processMessage(
   // listens to only one trigger runs only when that trigger matches.
   if (contactOutcome.wasCreated) automationTriggers.unshift('new_contact_created')
   if (isFirstInboundMessage) automationTriggers.unshift('first_inbound_message')
-  for (const triggerType of automationTriggers) {
-    runAutomationsForTrigger({
-      userId,
-      triggerType,
-      contactId: contactRecord.id,
-      context: {
-        message_text: inboundText,
-        conversation_id: conversation.id,
-      },
-    }).catch((err) => console.error('[automations] dispatch failed:', err))
-  }
+  await Promise.all(
+    automationTriggers.map((triggerType) =>
+      runAutomationsForTrigger({
+        userId,
+        triggerType,
+        contactId: contactRecord.id,
+        context: {
+          message_text: inboundText,
+          conversation_id: conversation.id,
+        },
+      }).catch((err) =>
+        console.error('[automations] dispatch failed:', err),
+      ),
+    ),
+  )
 }
 
 async function parseMessageContent(
@@ -833,24 +889,57 @@ interface ContactOutcome {
   wasCreated: boolean
 }
 
+/**
+ * Look up a contact by the plausible stored forms of `phone`
+ * (with/without country code 55, with/without the mobile 9th digit,
+ * "+"-prefixed, common formatted shapes) in ONE bounded query.
+ *
+ * The previous implementation loaded every contact of the tenant on
+ * every inbound message and matched in memory; past the PostgREST
+ * row cap (~1000) an existing contact silently "disappeared" and a
+ * duplicate contact+conversation was created per message (BUG-009).
+ */
+async function findContactByPhoneVariants(
+  userId: string,
+  phone: string
+): Promise<ContactRow | null> {
+  const variants = contactPhoneLookupVariants(phone)
+  if (variants.length === 0) return null
+
+  const { data: contacts, error } = await supabaseAdmin()
+    .from('contacts')
+    .select('*')
+    .eq('user_id', userId)
+    .in('phone', variants)
+    // Variants are few (~20) and (user_id, phone) is unique
+    // (migration 018), so this bound is never the limiting factor;
+    // it exists so the query can never turn into a full-table load.
+    .limit(variants.length)
+
+  if (error) {
+    // Throw rather than returning null: "lookup failed" must not be
+    // mistaken for "contact does not exist", or a transient DB error
+    // would create a duplicate contact. The caller logs and drops
+    // this one message; Meta's redelivery will retry it.
+    throw new Error(`contact lookup failed: ${error.message}`)
+  }
+  if (!contacts || contacts.length === 0) return null
+
+  // Prefer the row stored in the exact form Meta delivered, then
+  // the closest variant, if legacy duplicates match several forms.
+  const rank = (row: ContactRow) => {
+    const idx = variants.indexOf(row.phone)
+    return idx === -1 ? variants.length : idx
+  }
+  return [...contacts].sort((a, b) => rank(a) - rank(b))[0]
+}
+
 async function findOrCreateContact(
   userId: string,
   phone: string,
   name: string
 ): Promise<ContactOutcome | null> {
-  // Look up existing contacts for this user
-  const { data: contacts, error: contactsError } = await supabaseAdmin()
-    .from('contacts')
-    .select('*')
-    .eq('user_id', userId)
-
-  if (contactsError) {
-    console.error('Error fetching contacts:', contactsError)
-    return null
-  }
-
-  // Use phonesMatch for flexible matching
-  const existingContact = contacts?.find((c: ContactRow) => phonesMatch(c.phone, phone))
+  const existingContact = await findContactByPhoneVariants(userId, phone)
 
   if (existingContact) {
     // Update name if it changed
@@ -859,6 +948,7 @@ async function findOrCreateContact(
         .from('contacts')
         .update({ name, updated_at: new Date().toISOString() })
         .eq('id', existingContact.id)
+        .eq('user_id', userId)
     }
     return { contact: existingContact, wasCreated: false }
   }
@@ -875,6 +965,14 @@ async function findOrCreateContact(
     .single()
 
   if (createError) {
+    // Lost a race with a concurrent delivery (or a manual create):
+    // unique (user_id, phone) from migration 018 rejected the
+    // insert, so the row exists now — read it back instead of
+    // dropping the message or creating a duplicate.
+    if (isUniqueViolation(createError)) {
+      const raced = await findContactByPhoneVariants(userId, phone)
+      if (raced) return { contact: raced, wasCreated: false }
+    }
     console.error('Error creating contact:', createError)
     return null
   }
@@ -913,6 +1011,17 @@ async function findOrCreateConversation(userId: string, contactId: string) {
     .single()
 
   if (createError) {
+    // Concurrent delivery created it first (unique violation) —
+    // read the winner back instead of dropping the message.
+    if (isUniqueViolation(createError)) {
+      const { data: raced } = await supabaseAdmin()
+        .from('conversations')
+        .select('*')
+        .eq('user_id', userId)
+        .eq('contact_id', contactId)
+        .maybeSingle()
+      if (raced) return raced
+    }
     console.error('Error creating conversation:', createError)
     return null
   }

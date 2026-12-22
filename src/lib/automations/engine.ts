@@ -350,23 +350,30 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
     case 'add_tag': {
       const cfg = step.step_config as TagStepConfig
       if (!args.contactId || !cfg.tag_id) throw new Error('add_tag needs contact + tag_id')
-      await db
+      // contact_tags has no user_id column and the engine bypasses
+      // RLS, so verify both sides belong to the automation's owner
+      // before linking them (BUG-006).
+      await assertContactAndTagOwned(args.automation.user_id, args.contactId, cfg.tag_id)
+      const { error } = await db
         .from('contact_tags')
         .upsert(
           { contact_id: args.contactId, tag_id: cfg.tag_id },
           { onConflict: 'contact_id,tag_id', ignoreDuplicates: true },
         )
+      if (error) throw new Error(`add_tag failed: ${error.message}`)
       return `tag ${cfg.tag_id} added`
     }
 
     case 'remove_tag': {
       const cfg = step.step_config as TagStepConfig
       if (!args.contactId || !cfg.tag_id) throw new Error('remove_tag needs contact + tag_id')
-      await db
+      await assertContactAndTagOwned(args.automation.user_id, args.contactId, cfg.tag_id)
+      const { error } = await db
         .from('contact_tags')
         .delete()
         .eq('contact_id', args.contactId)
         .eq('tag_id', cfg.tag_id)
+      if (error) throw new Error(`remove_tag failed: ${error.message}`)
       return `tag ${cfg.tag_id} removed`
     }
 
@@ -398,10 +405,19 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
       if (!allowed.has(cfg.field)) {
         return `field ${cfg.field} not writable from automations`
       }
-      await db
+      // Filter by user_id: the service-role client bypasses RLS, so
+      // an unscoped update by id alone could write into another
+      // tenant's contact (BUG-006).
+      const { data: updated, error } = await db
         .from('contacts')
         .update({ [cfg.field]: cfg.value, updated_at: new Date().toISOString() })
         .eq('id', args.contactId)
+        .eq('user_id', args.automation.user_id)
+        .select('id')
+      if (error) throw new Error(`update_contact_field failed: ${error.message}`)
+      if (!updated || updated.length === 0) {
+        throw new Error('contact not found for this user')
+      }
       return `${cfg.field} updated`
     }
 
@@ -453,6 +469,38 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
 // ------------------------------------------------------------
 
 /**
+ * Throw unless both the contact and the tag belong to `userId`.
+ * Used by add_tag/remove_tag, whose target table (contact_tags)
+ * has no user_id column to filter on (BUG-006).
+ */
+async function assertContactAndTagOwned(
+  userId: string,
+  contactId: string,
+  tagId: string,
+): Promise<void> {
+  const db = supabaseAdmin()
+  const [{ data: contact, error: contactErr }, { data: tag, error: tagErr }] =
+    await Promise.all([
+      db
+        .from('contacts')
+        .select('id')
+        .eq('id', contactId)
+        .eq('user_id', userId)
+        .maybeSingle(),
+      db
+        .from('tags')
+        .select('id')
+        .eq('id', tagId)
+        .eq('user_id', userId)
+        .maybeSingle(),
+    ])
+  if (contactErr) throw new Error(`contact lookup failed: ${contactErr.message}`)
+  if (tagErr) throw new Error(`tag lookup failed: ${tagErr.message}`)
+  if (!contact) throw new Error('contact not found for this user')
+  if (!tag) throw new Error('tag not found for this user')
+}
+
+/**
  * Pick the conversation a send-type step should use. Prefer the id the
  * webhook handed us (it's the one that just got the inbound message);
  * fall back to the contact's conversation for resumed/wait paths and
@@ -461,7 +509,25 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
  */
 async function resolveConversationId(args: ExecuteArgs): Promise<string> {
   const fromCtx = args.context.conversation_id
-  if (fromCtx) return fromCtx
+  if (fromCtx) {
+    // The context id can come from a request body (manual engine
+    // POST) or a stored pending execution; never trust it blindly —
+    // it must belong to the automation's owner (and to the contact,
+    // when one is set), or a send step would write the message into
+    // another tenant's conversation (BUG-006).
+    const { data, error } = await supabaseAdmin()
+      .from('conversations')
+      .select('id, contact_id')
+      .eq('id', fromCtx)
+      .eq('user_id', args.automation.user_id)
+      .maybeSingle()
+    if (error) throw new Error(`conversation lookup failed: ${error.message}`)
+    if (!data?.id) throw new Error('conversation not found for this user')
+    if (args.contactId && data.contact_id !== args.contactId) {
+      throw new Error('conversation does not belong to contact')
+    }
+    return data.id as string
+  }
   if (!args.contactId) throw new Error('cannot resolve conversation: no contact')
   const { data, error } = await supabaseAdmin()
     .from('conversations')
@@ -492,11 +558,18 @@ async function evaluateCondition(cfg: ConditionStepConfig, args: ExecuteArgs): P
   switch (cfg.subject) {
     case 'tag_presence': {
       if (!args.contactId || !cfg.operand) return false
+      // Scope both sides of the link to the automation's owner
+      // (BUG-006): contact_tags itself has no user_id column.
       const { count } = await db
         .from('contact_tags')
-        .select('id', { count: 'exact', head: true })
+        .select('id, contacts!inner(user_id), tags!inner(user_id)', {
+          count: 'exact',
+          head: true,
+        })
         .eq('contact_id', args.contactId)
         .eq('tag_id', cfg.operand)
+        .eq('contacts.user_id', args.automation.user_id)
+        .eq('tags.user_id', args.automation.user_id)
       return (count ?? 0) > 0
     }
     case 'contact_field': {
@@ -505,6 +578,7 @@ async function evaluateCondition(cfg: ConditionStepConfig, args: ExecuteArgs): P
         .from('contacts')
         .select(cfg.operand)
         .eq('id', args.contactId)
+        .eq('user_id', args.automation.user_id)
         .maybeSingle()
       const v = (data as Record<string, unknown> | null)?.[cfg.operand]
       return v != null && String(v) === String(cfg.value ?? '')

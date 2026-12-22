@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { useTranslations } from "next-intl";
 
 interface ConversationListProps {
   activeConversationId: string | null;
@@ -29,6 +30,10 @@ interface ConversationListProps {
    */
   resyncToken?: number;
 }
+
+// BUG-019: últimas 200 por recência + "carregar mais", em vez de
+// buscar tudo e truncar em silêncio no teto do PostgREST.
+const CONVERSATION_PAGE_SIZE = 200;
 
 const STATUS_COLORS: Record<ConversationStatus, string> = {
   open: "bg-primary",
@@ -50,9 +55,13 @@ export function ConversationList({
   onConversationsLoaded,
   resyncToken = 0,
 }: ConversationListProps) {
+  const t = useTranslations();
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<ConversationStatus | "all">("all");
   const [loading, setLoading] = useState(true);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadError, setLoadError] = useState(false);
 
   // Keep the latest callback in a ref so the fetch effect below can
   // have a stable, empty-dep identity. Previously the fetch useCallback
@@ -79,7 +88,9 @@ export function ConversationList({
       const { data, error } = await supabase
         .from("conversations")
         .select("*, contact:contacts(*)")
-        .order("last_message_at", { ascending: false });
+        .order("last_message_at", { ascending: false, nullsFirst: false })
+        .order("created_at", { ascending: false })
+        .range(0, CONVERSATION_PAGE_SIZE - 1);
 
       if (cancelled) return;
 
@@ -91,11 +102,15 @@ export function ConversationList({
           hint: error.hint,
           code: error.code,
         });
+        setLoadError(true);
         setLoading(false);
         return;
       }
 
-      onConversationsLoadedRef.current(data ?? []);
+      const page = (data ?? []) as Conversation[];
+      setHasMore(page.length === CONVERSATION_PAGE_SIZE);
+      setLoadError(false);
+      onConversationsLoadedRef.current(page);
       setLoading(false);
     })();
 
@@ -106,6 +121,33 @@ export function ConversationList({
     // the realtime channel reconnects or the tab regains focus — catches
     // up on any events sent while the WS was disconnected or throttled.
   }, [resyncToken]);
+
+  const loadMore = useCallback(async () => {
+    if (loadingMore) return;
+    setLoadingMore(true);
+    const supabase = createClient();
+    const offset = conversations.length;
+    const { data, error } = await supabase
+      .from("conversations")
+      .select("*, contact:contacts(*)")
+      .order("last_message_at", { ascending: false, nullsFirst: false })
+      .order("created_at", { ascending: false })
+      .range(offset, offset + CONVERSATION_PAGE_SIZE - 1);
+    setLoadingMore(false);
+    if (error) {
+      console.error("Failed to fetch more conversations:", error);
+      setLoadError(true);
+      return;
+    }
+    const page = (data ?? []) as Conversation[];
+    setHasMore(page.length === CONVERSATION_PAGE_SIZE);
+    // Dedupe: realtime pode ter inserido conversas e deslocado o offset.
+    const known = new Set(conversations.map((c) => c.id));
+    onConversationsLoadedRef.current([
+      ...conversations,
+      ...page.filter((c) => !known.has(c.id)),
+    ]);
+  }, [conversations, loadingMore]);
 
   const filtered = useMemo(() => {
     let result = conversations;
@@ -195,7 +237,20 @@ export function ConversationList({
           </div>
         ) : filtered.length === 0 ? (
           <div className="px-4 py-12 text-center">
-            <p className="text-sm text-slate-500">No conversations found</p>
+            <p className="text-sm text-slate-500">
+              {loadError ? t("common.loadError") : "No conversations found"}
+            </p>
+            {hasMore && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-3"
+                onClick={() => void loadMore()}
+                disabled={loadingMore}
+              >
+                {loadingMore ? t("common.loading") : t("common.loadMore")}
+              </Button>
+            )}
           </div>
         ) : (
           <div className="flex flex-col">
@@ -207,6 +262,18 @@ export function ConversationList({
                 onSelect={handleSelect}
               />
             ))}
+            {hasMore && (
+              <div className="flex justify-center py-3">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void loadMore()}
+                  disabled={loadingMore}
+                >
+                  {loadingMore ? t("common.loading") : t("common.loadMore")}
+                </Button>
+              </div>
+            )}
           </div>
         )}
       </ScrollArea>
