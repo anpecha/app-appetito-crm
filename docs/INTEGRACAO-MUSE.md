@@ -1,7 +1,7 @@
-# Integração Muse ↔ CRM (API REST + MCP)
+# Integração Muse ↔ Zapiloto (API REST + MCP)
 
 Fundação da integração para o Muse (ou qualquer cliente MCP/API) trabalhar
-dentro do CRM: contatos, funil de vendas, notas, tarefas/follow-up, leitura
+dentro do Zapiloto: contatos, funil de vendas, notas, tarefas/follow-up, leitura
 de conversas e envio de WhatsApp dentro da janela de 24h.
 
 > Status: MVP na branch `feature/integracao-muse-mcp`. O tenant ainda é o

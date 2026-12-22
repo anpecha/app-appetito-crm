@@ -15,17 +15,31 @@ const inter = Inter({
 
 export const metadata: Metadata = {
   title: {
-    default: "Appetito CRM — CRM Inteligente para WhatsApp",
-    template: "%s — Appetito CRM",
+    default: "Zapiloto — seu copiloto de vendas no WhatsApp",
+    template: "%s — Zapiloto",
   },
   description:
-    "CRM com WhatsApp integrado, automações visuais, chatbot IA e pipeline de vendas para sua empresa vender mais e trabalhar menos.",
+    "Zapiloto, seu copiloto de vendas no WhatsApp: CRM com WhatsApp integrado, automações visuais, chatbot IA e pipeline de vendas para sua empresa vender mais e trabalhar menos.",
   robots: {
     index: false,
     follow: false,
   },
   icons: {
     icon: [{ url: "/icon" }],
+  },
+  applicationName: "Zapiloto",
+  openGraph: {
+    title: "Zapiloto — seu copiloto de vendas no WhatsApp",
+    description:
+      "CRM com WhatsApp integrado, automações visuais, chatbot IA e pipeline de vendas.",
+    siteName: "Zapiloto",
+    type: "website",
+  },
+  twitter: {
+    card: "summary",
+    title: "Zapiloto — seu copiloto de vendas no WhatsApp",
+    description:
+      "CRM com WhatsApp integrado, automações visuais, chatbot IA e pipeline de vendas.",
   },
   formatDetection: {
     email: false,

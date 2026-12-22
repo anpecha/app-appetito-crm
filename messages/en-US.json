@@ -1,8 +1,8 @@
 {
   "app": {
-    "name": "Appetito CRM",
-    "description": "Self-hostable CRM template for WhatsApp.",
-    "titleTemplate": "%s — Appetito CRM"
+    "name": "Zapiloto",
+    "description": "Zapiloto — your sales copilot on WhatsApp.",
+    "titleTemplate": "%s — Zapiloto"
   },
   "common": {
     "loading": "Loading...",
@@ -48,14 +48,14 @@
     "addPipeline": "Add Pipeline",
     "addDeal": "Add Deal",
     "createPipeline": "Create Pipeline",
-    "crmTitle": "CRM Template for WhatsApp"
+    "crmTitle": "Zapiloto"
   },
   "auth": {
     "welcomeBack": "Welcome back",
     "signIn": "Sign in",
-    "signInToAccount": "Sign in to your account",
+    "signInToAccount": "Sign in to your Zapiloto account",
     "createAccount": "Create account",
-    "createAccountDescription": "Create your CRM account",
+    "createAccountDescription": "Create your Zapiloto account",
     "forgotPassword": "Forgot password?",
     "resetPassword": "Reset password",
     "sendResetLink": "Send reset link",
@@ -399,7 +399,7 @@
     "tagDeleted": "Tag deleted",
     "failedToDeleteTag": "Failed to delete tag",
     "appearanceTitle": "Appearance",
-    "appearanceDescription": "Customize the look and feel of the CRM.",
+    "appearanceDescription": "Customize the look and feel of Zapiloto.",
     "theme": "Theme",
     "themeDefault": "Default",
     "sidebarHeader": "Sidebar Header",
@@ -424,11 +424,11 @@
       "signup": "Get started"
     },
     "hero": {
-      "badge": "Smart CRM with WhatsApp built-in",
+      "badge": "Zapiloto — your copilot on WhatsApp",
       "titleStart": "Your business running on",
       "titleHighlight": "autopilot",
       "titleEnd": "while you sleep",
-      "subtitle": "CRM with WhatsApp, visual automations, AI chatbot, and sales pipeline. Everything you need to sell more and work less.",
+      "subtitle": "Zapiloto is the CRM with WhatsApp, visual automations, AI chatbot, and sales pipeline. Everything you need to sell more and work less.",
       "ctaStart": "Get started free",
       "ctaFeatures": "See features"
     },
@@ -476,7 +476,7 @@
       "cancel": "Cancel anytime"
     },
     "footer": {
-      "tagline": "Smart CRM for WhatsApp",
+      "tagline": "your sales copilot on WhatsApp",
       "login": "Sign in",
       "signup": "Sign up"
     }

@@ -43,8 +43,8 @@ export default function HomePage() {
       <header className="sticky top-0 z-50 border-b border-border bg-background/80 backdrop-blur-lg">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4">
           <Link href="/" className="flex items-center gap-2 text-lg font-bold text-foreground">
-            <MessageSquare className="size-5 text-primary" />
-            appetito-crm
+            <span className="flex size-7 items-center justify-center rounded-lg bg-primary text-sm font-black text-primary-foreground" aria-hidden="true">Z</span>
+            Zapiloto
           </Link>
           <nav className="hidden items-center gap-6 md:flex">
             <Link href="#features" className="text-sm text-muted-foreground hover:text-foreground transition-colors">
@@ -207,8 +207,8 @@ export default function HomePage() {
       <footer className="border-t border-border py-8">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 md:flex-row">
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <MessageSquare className="size-4 text-primary" />
-            <span className="font-medium text-foreground">appetito-crm</span>
+            <span className="flex size-5 items-center justify-center rounded bg-primary text-[11px] font-black text-primary-foreground" aria-hidden="true">Z</span>
+            <span className="font-medium text-foreground">Zapiloto</span>
             <span className="hidden md:inline">&mdash; {t('footer.tagline')}</span>
           </div>
           <div className="flex items-center gap-6 text-sm text-muted-foreground">
