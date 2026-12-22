@@ -85,7 +85,7 @@ export default function OnboardingPage() {
       const r = await fetch('/api/onboarding', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ onboarding_completed: true, onboarding_step: 'done' }),
+        body: JSON.stringify({ onboarding_completed: true, onboarding_step: 4 }),
       })
       if (r.ok) {
         toast.success(t('completed'))

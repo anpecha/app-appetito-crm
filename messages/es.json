@@ -1,8 +1,8 @@
 {
   "app": {
-    "name": "wacrm",
+    "name": "Appetito CRM",
     "description": "Plantilla CRM autogestionable para WhatsApp.",
-    "titleTemplate": "%s — wacrm"
+    "titleTemplate": "%s — Appetito CRM"
   },
   "common": {
     "loading": "Cargando...",
@@ -429,15 +429,15 @@
       "titleEnd": "mientras duermes",
       "subtitle": "CRM con WhatsApp, automatizaciones visuales, chatbot IA y pipeline de ventas. Todo lo que necesitas para vender más y trabajar menos.",
       "ctaStart": "Empieza gratis",
-      "ctaFeatures": "Ver funcionalidades",
-      "statSatisfaction": "Satisfacción",
-      "statTrial": "Prueba gratis",
-      "statThemes": "temas"
+      "ctaFeatures": "Ver funcionalidades"
     },
     "features": {
       "badge": "Funcionalidades",
       "title": "Todo lo que necesitas para crecer",
       "subtitle": "Del primer lead al posventa — una plataforma completa para tu equipo.",
+      "statSatisfaction": "Satisfacción",
+      "statTrial": "Prueba gratis",
+      "statThemes": "temas",
       "inboxTitle": "Bandeja de Entrada Unificada",
       "inboxDesc": "Todas las conversaciones de WhatsApp en un solo lugar. Asigna, filtra, busca y nunca pierdas un lead.",
       "pipelineTitle": "Pipeline de Ventas Kanban",
