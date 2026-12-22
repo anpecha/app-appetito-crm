@@ -8,17 +8,19 @@ import type Stripe from 'stripe'
  * dentro dos termos de `payment_method_options.pix.mandate_options`.
  * Sem `mandate_options`, o Pix não aparece para assinatura.
  *
- * Decisão `amount_type: 'maximum'` com `amount` = preço do plano:
- * - 'fixed' exigiria o valor exato todo mês; qualquer desconto,
- *   prorrateio de troca de plano ou ajuste de preço quebraria o débito.
- * - 'maximum' autoriza débitos de até o preço do plano: downgrade e
- *   valores menores funcionam sem nova autorização, e o cliente vê no
- *   banco exatamente o teto do plano que assinou (autorizar já o teto
- *   do plano mais caro derrubaria a conversão, segundo a doc do Stripe).
- * - Upgrade para plano mais caro pelo portal excede o mandato: a
- *   cobrança falha e o cliente precisa autorizar um novo mandato
- *   (novo checkout). É o comportamento seguro — ninguém é debitado
- *   acima do que autorizou.
+ * Parâmetros validados contra a API real do Stripe (modo teste) em
+ * 2026-12-22, na apiVersion do projeto ('2026-06-24.dahlia'):
+ * - `payment_method_types` não é mais suportado na criação da
+ *   Checkout Session; o Stripe pede `allowed_payment_method_types`
+ *   para limitar os métodos da sessão.
+ * - Em `mode: 'subscription'`, `mandate_options` NÃO aceita
+ *   `amount_type`, `currency` nem `reference` (erro um a um); só
+ *   `amount` e `payment_schedule` foram aceitos. A semântica do
+ *   mandato é a padrão do Stripe para assinatura: moeda e referência
+ *   derivam da assinatura, e o valor autorizado é o `amount`
+ *   informado — aqui, o preço do plano. Upgrade para plano mais caro
+ *   pelo portal pode exceder o mandato e exigir nova autorização em
+ *   novo checkout; ninguém é debitado acima do que autorizou.
  *
  * Pré-requisito operacional: Pix precisa estar ativado nas
  * configurações de métodos de pagamento da conta Stripe (teste e
@@ -32,27 +34,32 @@ export interface CheckoutPlan {
   stripe_price_id: string
 }
 
+// O SDK instalado (stripe ^22) ainda não tipa
+// `allowed_payment_method_types` em SessionCreateParams, embora a
+// API na apiVersion do projeto já o exija no lugar de
+// `payment_method_types`. Cast mínimo até o SDK acompanhar.
+export type CheckoutSessionParams = Stripe.Checkout.SessionCreateParams & {
+  allowed_payment_method_types: Array<'card' | 'pix'>
+}
+
 export function buildCheckoutSessionParams(args: {
   plan: CheckoutPlan
   customerId: string
   userId: string
   origin: string
-}): Stripe.Checkout.SessionCreateParams {
+}): CheckoutSessionParams {
   const { plan, customerId, userId, origin } = args
   const metadata = { user_id: userId, plan_slug: plan.slug }
   return {
     customer: customerId,
     client_reference_id: userId,
     mode: 'subscription',
-    payment_method_types: ['card', 'pix'],
+    allowed_payment_method_types: ['card', 'pix'],
     payment_method_options: {
       pix: {
         mandate_options: {
           amount: plan.price_cents,
-          amount_type: 'maximum',
-          currency: 'brl',
           payment_schedule: 'monthly',
-          reference: `Zapiloto ${plan.name}`,
         },
       },
     },

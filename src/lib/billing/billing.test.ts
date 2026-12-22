@@ -159,13 +159,14 @@ describe('buildCheckoutSessionParams (cartão + Pix Automático)', () => {
       plan: { slug: 'pro', name: 'Pro', price_cents: 9700, stripe_price_id: 'price_pro' },
     })
     expect(params.mode).toBe('subscription')
-    expect(params.payment_method_types).toEqual(['card', 'pix'])
+    // apiVersion '2026-06-24.dahlia': payment_method_types não é mais
+    // suportado; mandate_options em subscription só aceita amount e
+    // payment_schedule (validado contra a API real em 2026-12-22).
+    expect(params.allowed_payment_method_types).toEqual(['card', 'pix'])
+    expect(params).not.toHaveProperty('payment_method_types')
     expect(params.payment_method_options?.pix?.mandate_options).toEqual({
       amount: 9700,
-      amount_type: 'maximum',
-      currency: 'brl',
       payment_schedule: 'monthly',
-      reference: 'Zapiloto Pro',
     })
     expect(params.line_items).toEqual([{ price: 'price_pro', quantity: 1 }])
     expect(params.metadata).toEqual({ user_id: 'user-1', plan_slug: 'pro' })
@@ -175,7 +176,7 @@ describe('buildCheckoutSessionParams (cartão + Pix Automático)', () => {
     })
   })
 
-  it('mandato acompanha o preço e o nome de cada plano', () => {
+  it('mandato acompanha o preço de cada plano', () => {
     for (const [slug, name, cents] of [
       ['business', 'Business', 29700],
       ['enterprise', 'Enterprise', 99700],
@@ -185,8 +186,7 @@ describe('buildCheckoutSessionParams (cartão + Pix Automático)', () => {
         plan: { slug, name, price_cents: cents, stripe_price_id: `price_${slug}` },
       })
       const mandate = params.payment_method_options?.pix?.mandate_options
-      expect(mandate?.amount).toBe(cents)
-      expect(mandate?.reference).toBe(`Zapiloto ${name}`)
+      expect(mandate).toEqual({ amount: cents, payment_schedule: 'monthly' })
     }
   })
 })
