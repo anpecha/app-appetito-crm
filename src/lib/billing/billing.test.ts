@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { mapStripeStatus } from './status'
 import { isUnlimited, normalizeQuotas } from './quotas'
 import { toPublicPlan } from './plans'
+import { buildCheckoutSessionParams } from './checkout'
 import {
   invoiceSubscriptionId,
   subscriptionPeriod,
@@ -142,5 +143,50 @@ describe('stripe-subscription helpers', () => {
     expect(invoiceSubscriptionId({ subscription: 'sub_old' })).toBe('sub_old')
     expect(invoiceSubscriptionId({})).toBeNull()
     expect(invoiceSubscriptionId({ parent: null, subscription: null })).toBeNull()
+  })
+})
+
+describe('buildCheckoutSessionParams (cartão + Pix Automático)', () => {
+  const base = {
+    customerId: 'cus_123',
+    userId: 'user-1',
+    origin: 'https://appetito-crm.appetito-crm.workers.dev',
+  }
+
+  it('inclui card e pix com mandato mensal no valor do plano', () => {
+    const params = buildCheckoutSessionParams({
+      ...base,
+      plan: { slug: 'pro', name: 'Pro', price_cents: 9700, stripe_price_id: 'price_pro' },
+    })
+    expect(params.mode).toBe('subscription')
+    expect(params.payment_method_types).toEqual(['card', 'pix'])
+    expect(params.payment_method_options?.pix?.mandate_options).toEqual({
+      amount: 9700,
+      amount_type: 'maximum',
+      currency: 'brl',
+      payment_schedule: 'monthly',
+      reference: 'Zapiloto Pro',
+    })
+    expect(params.line_items).toEqual([{ price: 'price_pro', quantity: 1 }])
+    expect(params.metadata).toEqual({ user_id: 'user-1', plan_slug: 'pro' })
+    expect(params.subscription_data?.metadata).toEqual({
+      user_id: 'user-1',
+      plan_slug: 'pro',
+    })
+  })
+
+  it('mandato acompanha o preço e o nome de cada plano', () => {
+    for (const [slug, name, cents] of [
+      ['business', 'Business', 29700],
+      ['enterprise', 'Enterprise', 99700],
+    ] as const) {
+      const params = buildCheckoutSessionParams({
+        ...base,
+        plan: { slug, name, price_cents: cents, stripe_price_id: `price_${slug}` },
+      })
+      const mandate = params.payment_method_options?.pix?.mandate_options
+      expect(mandate?.amount).toBe(cents)
+      expect(mandate?.reference).toBe(`Zapiloto ${name}`)
+    }
   })
 })
